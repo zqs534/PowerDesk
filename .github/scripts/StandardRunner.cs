@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 
@@ -59,6 +60,8 @@ internal static class StandardRunner
         uint deleteCount, IntPtr deleted, uint restrictCount, IntPtr restricted, out IntPtr result);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool SetTokenInformation(IntPtr token, int kind, ref SidAttributes label, int length);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SetTokenInformation(IntPtr token, int kind, ref IntPtr value, int length);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     private static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder args,
         IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment,
@@ -76,6 +79,18 @@ internal static class StandardRunner
         int error = Marshal.GetLastWin32Error();
         Console.Error.WriteLine("CI token setup failed ({0}, Win32 {1}).", stage, error);
         return 1;
+    }
+
+    // TOKEN_OWNER and TOKEN_DEFAULT_DACL each contain a single pointer.
+    private static bool SetDefault(IntPtr token, int kind, byte[] bytes)
+    {
+        GCHandle data = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+        try
+        {
+            IntPtr pointer = data.AddrOfPinnedObject();
+            return SetTokenInformation(token, kind, ref pointer, IntPtr.Size);
+        }
+        finally { data.Free(); }
     }
 
     private static int Main(string[] args)
@@ -97,7 +112,18 @@ internal static class StandardRunner
                 0, IntPtr.Zero, out limited)) return Fail("restrict");
             if (!SetTokenInformation(limited, tokenIntegrityLevel, ref integrity,
                 Marshal.SizeOf(typeof(SidAttributes)) + medium.Length)) return Fail("integrity");
-            return VerifyOnPrivateDesktop(limited);
+            // The hosted admin's default owner and ACL may rely on Administrators,
+            // now deny-only. Set defaults for new objects on this child token only.
+            const int tokenOwner = 4, tokenDefaultDacl = 6;
+            SecurityIdentifier user;
+            using (WindowsIdentity identity = WindowsIdentity.GetCurrent()) user = identity.User;
+            string access = "D:P(A;;GA;;;SY)(A;;GA;;;" + user.Value + ")";
+            RawAcl acl = new RawSecurityDescriptor(access).DiscretionaryAcl;
+            byte[] raw = new byte[acl.BinaryLength];
+            acl.GetBinaryForm(raw, 0);
+            if (!SetDefault(limited, tokenOwner, Bytes(user))) return Fail("owner");
+            if (!SetDefault(limited, tokenDefaultDacl, raw)) return Fail("default acl");
+            return VerifyOnPrivateDesktop(limited, access);
         }
         finally
         {
@@ -108,7 +134,7 @@ internal static class StandardRunner
         }
     }
 
-    private static int VerifyOnPrivateDesktop(IntPtr limited)
+    private static int VerifyOnPrivateDesktop(IntPtr limited, string access)
     {
         // A medium-integrity child cannot assume access to the runner service's
         // desktop. Give it a new, noninteractive station. Leave existing ACLs alone.
@@ -117,10 +143,8 @@ internal static class StandardRunner
         if (previous == IntPtr.Zero || previousDesktop == IntPtr.Zero) return Fail("desktop context");
         string name = "PowerDesk" + Guid.NewGuid().ToString("N");
         SecurityAttributes security = new SecurityAttributes { Size = (uint)Marshal.SizeOf(typeof(SecurityAttributes)) };
-        string sid;
-        using (WindowsIdentity identity = WindowsIdentity.GetCurrent()) sid = identity.User.Value;
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            "D:P(A;;GA;;;SY)(A;;GA;;;" + sid + ")S:(ML;;NW;;;ME)", 1, out security.Descriptor, IntPtr.Zero))
+            access + "S:(ML;;NW;;;ME)", 1, out security.Descriptor, IntPtr.Zero))
             return Fail("desktop security");
         IntPtr station = IntPtr.Zero, desktop = IntPtr.Zero;
         StartupInfo start = new StartupInfo { Size = (uint)Marshal.SizeOf(typeof(StartupInfo)) };
