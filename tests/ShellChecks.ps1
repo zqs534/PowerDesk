@@ -1,6 +1,6 @@
 # Run under Windows PowerShell (STA / .NET Framework), without opening a window.
 [CmdletBinding()]
-param([switch]$Preview, [switch]$Live)
+param([switch]$Preview, [switch]$Live, [switch]$ExportDocs)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
@@ -66,6 +66,15 @@ function Save-Rendering($image, [string]$fileName) {
     $artifacts = Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts'
     [IO.Directory]::CreateDirectory($artifacts) | Out-Null
     $file = [IO.File]::Create((Join-Path $artifacts $fileName))
+    try { $encoder.Save($file) } finally { $file.Dispose() }
+}
+function Save-DocRendering($image, [string]$relativePath) {
+    $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($image))
+    $docsImg = Join-Path (Split-Path -Parent $PSScriptRoot) 'docs\images'
+    $target = Join-Path $docsImg $relativePath
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
+    $file = [IO.File]::Create($target)
     try { $encoder.Save($file) } finally { $file.Dispose() }
 }
 function New-Model([string]$kind, [object[]]$values = @()) {
@@ -617,6 +626,74 @@ try {
     }
     Write-Host '[PASS] BUG-09: concurrent manual refresh queues and executes follow-up probe cleanly'
     $window.FindName('Overview').IsChecked = $true
+    if ($ExportDocs) {
+        $docSize = [Windows.Size]::new(982,626)
+        $zhBalanced = ([string][char]0x5E73) + [char]0x8861
+        foreach ($langTag in 'zh','en') {
+            $isEn = $langTag -eq 'en'
+            $langVal = if ($isEn) { $enLang } else { $zhLang }
+            $docPlan = New-Model 'Core.PowerPlan' @($planId, $(if ($isEn) { 'Balanced' } else { $zhBalanced }))
+            $docXml = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\win11.xml'))
+            if ($isEn) {
+                $zhVendor = ([string][char]0x793A) + [char]0x4F8B + [char]0x80FD + [char]0x6E90
+                $docXml = $docXml.Replace($zhVendor, 'Sample Energy')
+            }
+            $docReader = [IO.StringReader]::new($docXml)
+            try { $docReport = $parser.Parse($docReader) } finally { $docReader.Dispose() }
+            if (-not $docReport.Success) { throw 'Cannot parse win11 doc fixture' }
+            $docStatus = $statusType.GetConstructors()[0].Invoke([object[]]@($true,$true,$false,85,$null))
+            Set-Capability 'Battery' $docStatus
+            Set-Capability 'ActivePlan' $docPlan
+            Set-Capability 'SupportsModernStandby' $true
+            Set-ShellField 'report' $docReport.Value
+            Set-ShellField 'collected' ([datetime]::new(2026,4,30,18,0,0))
+            Set-ModelField $fixture 'Active' $docPlan
+            $planList[0] = $docPlan
+            Set-ModelField $fixture 'Plans' $planList
+            $names[0] = 'USB Keyboard'
+            $req[1].Owner = 'Audio'
+            Set-ModelField $inventory 'Armed' $names
+            Set-ModelField $inventory 'Programmable' $names
+            Set-ModelField $inventory 'All' $names
+            Set-ModelField $fixture 'Events' $events
+            Set-ShellField 'inspection' $fixture
+            Set-ShellField 'history' $records
+            Set-ShellField 'notice' $null
+            Set-ShellField 'failed' $false
+            $sleepReader = [IO.File]::OpenText((Join-Path $PSScriptRoot 'fixtures\sleep-en.xml'))
+            try { $sleepRows = $sleepParser.Parse($sleepReader).Value } finally { $sleepReader.Dispose() }
+            $sArr = [Array]::CreateInstance($assembly.GetType('PowerDesk.Core.SleepSession'),$sleepRows.Count)
+            $sleepRows.CopyTo($sArr,0)
+            Set-ShellField 'sessions' $sArr
+            $setLang.Invoke($shell, [object[]]@($langVal, $false))
+            $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+            $prefix = if ($isEn) { 'en\' } else { '' }
+            foreach ($pair in @(@('Overview','shell.png'),@('Sleep','sleep.png'),@('Wake','wake.png'),@('Policy','policy.png'),@('Review','review.png'))) {
+                $viewName = $pair[0]
+                $fileName = $pair[1]
+                if ($viewName -eq 'Review') {
+                    $window.FindName('Policy').IsChecked = $true
+                    $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+                } else {
+                    $window.FindName($viewName).IsChecked = $true
+                    $type.GetMethod('Render',$flags).Invoke($shell,$null)
+                    $type.GetMethod('Controls',$flags).Invoke($shell,$null)
+                    if ($viewName -eq 'Overview') {
+                        $window.FindName('Updated').Text = if ($isEn) { '18:00:00' } else { '18:00:00 ' + [char]0x66F4 + [char]0x65B0 }
+                    }
+                    if ($viewName -eq 'Sleep') { $window.FindName('Timeline').SelectedIndex = 0 }
+                }
+                $docImg = Get-Rendering $docSize 1.5
+                Save-DocRendering $docImg ($prefix + $fileName)
+                if ($viewName -eq 'Review') {
+                    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+                }
+            }
+        }
+        $setLang.Invoke($shell, [object[]]@($zhLang, $false))
+        $window.FindName('Overview').IsChecked = $true
+        Write-Host '[EXPORT] Saved 10 bilingual HiDPI preview images to docs/images/'
+    }
     if ($Live) {
         $liveMachine = $initialMachine.GetType().GetMethod('Detect').Invoke($null,[object[]]@($probe))
         $type.GetMethod('ApplyMachine',$flags).Invoke($shell,[object[]]@($liveMachine))

@@ -48,6 +48,34 @@ if ($runner -cnotmatch 'GITHUB_OUTPUT' -or !$workflowOk) {
     Write-Host '[FAIL] M4: workflow must select only the versioned, verified installer'
     $workflowOk = $false
 } else { Write-Host '[PASS] M4: workflows upload only the verified version and pin read-only actions' }
+$readmeOk = $true
+foreach ($docName in 'README.md','README.zh-CN.md') {
+    $docPath = Join-Path $project $docName
+    $docText = Get-Content -LiteralPath $docPath -Raw -Encoding UTF8
+    $refs = @([regex]::Matches($docText, 'docs/images/[A-Za-z0-9_/-]+\.png') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    if ($refs.Count -lt 5) {
+        Write-Host "[FAIL] Goal 2: $docName references fewer than 5 images"
+        $readmeOk = $false
+    }
+    foreach ($rel in $refs) {
+        $imgPath = Join-Path $project ($rel -replace '/', '\')
+        if (!(Test-Path -LiteralPath $imgPath -PathType Leaf) -or (Get-Item -LiteralPath $imgPath).Length -le 10240) {
+            Write-Host "[FAIL] Goal 2: missing or tiny image $rel referenced by $docName"
+            $readmeOk = $false
+        }
+    }
+    if ($docText -match '(?i)C:\\Users\\') {
+        Write-Host "[FAIL] Goal 2: $docName contains local user path"
+        $readmeOk = $false
+    }
+    foreach ($secret in $env:USERNAME, $env:COMPUTERNAME) {
+        if ($secret -and $secret.Length -ge 4 -and $docText.IndexOf($secret, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            Write-Host "[FAIL] Goal 2: $docName contains local host/user identity"
+            $readmeOk = $false
+        }
+    }
+}
+if ($readmeOk) { Write-Host '[PASS] Goal 2: README bilingual image links exist (>10 KB) and contain no local paths/identities' }
 $lines = @(& (Join-Path $project 'dist\PowerDesk.SelfTest.exe'))
 $testExit = $LASTEXITCODE
 $lines | ForEach-Object { Write-Host $_ }
@@ -64,11 +92,11 @@ $transactionChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2C:' 
 $hardeningChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M2:' }).Count
 $stressChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M6:' }).Count
 $expectedUi = 16
-$total = 4 + $expectedUi + $checks
-$passed += 3 + [int]$workflowOk + $uiPassed
+$total = 5 + $expectedUi + $checks
+$passed += 3 + [int]$workflowOk + [int]$readmeOk + $uiPassed
 if ($uiExit -ne 0 -or $uiPassed -ne $expectedUi) { Write-Host '[FAIL] Offscreen WPF checks incomplete' }
 Write-Host ("FixtureChecks: {0}/{1} passed" -f $passed, $total)
-if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or
+if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or !$readmeOk -or
     $checks - $batteryChecks - $auditChecks - $transactionChecks - $hardeningChecks - $stressChecks -lt 25 -or
     $hardeningChecks -lt 14 -or $stressChecks -lt 33 -or
     $batteryChecks -lt 10 -or $auditChecks -lt 19 -or $transactionChecks -lt 17 -or $passed -ne $total) {
