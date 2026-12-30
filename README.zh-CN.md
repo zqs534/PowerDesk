@@ -10,7 +10,11 @@
 
 ## 开始使用
 
-**v0.1.0 处于候选版验收阶段。** 适用于安装了 .NET Framework 4.8 或更高版本的 Windows 10 / 11。界面使用简体中文，命令解析兼容中英文 Windows。无需额外运行库、常驻服务、开发 SDK 或 NuGet 还原。
+**[PowerDesk v0.1.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.0)** · [便携版 EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk.exe) · [安装包](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk-Setup-0.1.0.exe) · [SHA-256 校验和](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/SHA256SUMS.txt)
+
+适用于安装了 .NET Framework 4.8 或更高版本的 Windows 10 / 11。界面使用简体中文，命令解析兼容中英文 Windows。无需额外运行库、常驻服务、开发 SDK 或 NuGet 还原。
+
+两个程序均未签名。运行或批准提权前，请先核实来源，并用 `SHA256SUMS.txt` 核对下载文件。便携版已内嵌 WPF 界面和 MIT 许可，单独复制 EXE 即可运行。需要安装到当前账户时，关闭 PowerDesk 后双击安装包。
 
 有源码时，在项目根目录打开普通权限 PowerShell。
 
@@ -19,13 +23,13 @@
 .\dist\PowerDesk.exe
 ```
 
-便携版已内嵌 WPF 界面和 MIT 许可，单独复制 EXE 即可运行。本地候选版未签名。使用安装包或批准提权前，先核实来源，并用可信副本中的 `SHA256SUMS.txt` 核对文件。关闭 PowerDesk，双击安装包即可安装到当前账户。也可在安装包目录执行下列静默安装命令。
+如需静默安装，在下载目录中执行以下命令。
 
 ```powershell
 .\PowerDesk-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
-目前没有在此文档中提供公开下载地址或 WinGet 包名。打包与卸载步骤见[发布清单](docs/RELEASE_CHECKLIST.md)。
+打包与卸载步骤见[发布清单](docs/RELEASE_CHECKLIST.md)。
 
 ## 从哪里开始排查
 
@@ -78,6 +82,6 @@ flowchart TD
 
 脚本用系统 .NET Framework 的 C# 5 编译器重新构建，编译警告视为错误。解析、模拟写入和离屏 WPF 检查均不请求 UAC。自测程序不含真实写入目标。另行运行 `.\dist\PowerDesk.SelfTest.exe --inspect` 或 `--probe` 可执行本机只读探测。
 
-本地候选版实测 **125/125 通过**，`PowerDesk.exe` 为 **197,120 字节**。四个页面和确认面板均覆盖两种窗口尺寸、100% / 125% / 150% 缩放。真实 UAC、系统变更、安装卸载和 GitHub 托管机仍需单独验收。
+本地和 [GitHub 托管 Windows 环境](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml)均通过 **125/125** 项测试。本地构建的 `PowerDesk.exe` 为 **197,120 字节**。四个页面和确认面板覆盖两种窗口尺寸、100% / 125% / 150% 缩放。真实 UAC、系统变更、回滚和安装卸载仍需人工验收。
 
 [变更记录](CHANGELOG.md) · [开发约定](AGENTS.md) · [人工验收与 WinGet 提交](docs/RELEASE_CHECKLIST.md)

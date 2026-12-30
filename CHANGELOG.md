@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.1.0 (unreleased)
+## v0.1.0 (2026-12-30)
+
+[Download PowerDesk v0.1.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.0)
 
 ### Battery and sleep
 
@@ -16,6 +18,6 @@
 - Restore the affected value or device from history. An interrupted transaction blocks new writes. Recovery stops when the live value has changed independently.
 - Run the portable Windows executable or use the per-user installer. Uninstall keeps recovery data and exported reports.
 
-### Validation still required
+### Testing and limitations
 
-- Check UAC prompts, driver behavior, live writes, rollback and installer upgrades on a disposable Windows test machine before release. See the [release checklist](docs/RELEASE_CHECKLIST.md).
+- Both executables are unsigned. Automated tests simulate writes and rollback. Live UAC, power changes, device wake changes, rollback and installation have not been manually verified. See the [release checklist](docs/RELEASE_CHECKLIST.md).

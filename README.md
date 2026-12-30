@@ -10,7 +10,11 @@ The screenshot uses synthetic sessions. In the selected two hours, the sample la
 
 ## Try it
 
-**v0.1.0 is a release candidate.** The desktop UI is in Simplified Chinese. The command parsers support English and Chinese Windows output. Use Windows 10 or 11 with .NET Framework 4.8 or later. PowerDesk needs no third-party runtime, background service or package restore.
+**[PowerDesk v0.1.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.0)** · [Portable EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk.exe) · [Installer](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk-Setup-0.1.0.exe) · [SHA-256 checksums](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/SHA256SUMS.txt)
+
+Use Windows 10 or 11 with .NET Framework 4.8 or later. The desktop UI is in Simplified Chinese. The command parsers support English and Chinese Windows output. PowerDesk needs no third-party runtime, background service or package restore.
+
+Both executables are unsigned. Verify the source and compare your download with `SHA256SUMS.txt` before running it or approving elevation. The portable EXE includes the WPF layout and MIT license. For a per-user install, close PowerDesk and double-click the installer.
 
 From the source folder, open a standard PowerShell session and run the following commands.
 
@@ -19,13 +23,13 @@ From the source folder, open a standard PowerShell session and run the following
 .\dist\PowerDesk.exe
 ```
 
-The portable EXE includes the WPF layout and MIT license. This local candidate is unsigned. Verify its source and compare the files with a trusted copy of `SHA256SUMS.txt` before installing or approving elevation. For a per-user install, close PowerDesk and double-click the installer or run this command from its folder. A public download and WinGet package are still pending.
+For a silent install, run this command from the download folder.
 
 ```powershell
 .\PowerDesk-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
-Check the two files against `SHA256SUMS.txt` and verify their source before running them, especially before approving a Windows elevation prompt. See [packaging and manual checks](docs/RELEASE_CHECKLIST.md).
+See [packaging and manual checks](docs/RELEASE_CHECKLIST.md).
 
 ## Four views
 
@@ -76,6 +80,6 @@ flowchart TD
 
 The script uses the system .NET Framework C# 5 compiler with warnings as errors. It runs simulated changes, parser fixtures and offscreen WPF checks without UAC. The self-test executable excludes the real writer. Use `.\dist\PowerDesk.SelfTest.exe --inspect` and `--probe` separately for read-only hardware checks.
 
-Local candidate check — **125/125 passed**, **197,120 bytes** for `PowerDesk.exe`. Four views and the confirmation panel were rendered at two sizes and 100%, 125% and 150% DPI. Live UAC, real changes, installer behavior and the hosted runner require separate acceptance.
+Local and [hosted Windows checks](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) passed **125/125** tests. The local build of `PowerDesk.exe` is **197,120 bytes**. Four views and the confirmation panel were rendered at two sizes and 100%, 125% and 150% DPI. Live UAC, real changes, rollback and installer behavior still need manual verification.
 
 [Changelog](CHANGELOG.md) · [Engineering constraints](AGENTS.md) · [Release and WinGet checklist](docs/RELEASE_CHECKLIST.md)
