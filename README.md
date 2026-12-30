@@ -4,7 +4,7 @@
 
 Find out why your Windows laptop lost charge with the lid shut, what woke it, and which change you can safely undo.
 
-- **~250 KB, zero dependencies**: pure .NET Framework 4.x / WPF executable with no NuGet packages, background service or runtime installer.
+- **~256 KB, zero dependencies**: pure .NET Framework 4.x / WPF executable with no NuGet packages, background service or runtime installer.
 - **Instant bilingual UI (`中文 / EN`)**: auto-matches your Windows display language on first launch (Chinese → `zh-CN`, others → `en-US`) with a one-click top-bar toggle and fail-safe preference persistence.
 - **On-demand UAC & verified rollback**: runs as `asInvoker`, backs up the active power plan as `.pow`, re-confirms exact fingerprints inside the elevated window, and rolls back only the affected setting or device.
 
@@ -88,6 +88,6 @@ flowchart TD
 
 The script compiles with the system .NET Framework C# 5 compiler (`/warnaserror+`) and runs simulated changes, parser fixtures, localization parity checks and offscreen bilingual WPF checks without UAC. The self-test executable excludes the real writer. Use `.\dist\PowerDesk.SelfTest.exe --inspect` and `--probe` separately for read-only hardware checks.
 
-Latest local verification on this branch passed **142/142** checks (`4` build/packaging/workflow + `122` headless self-tests + `16` offscreen bilingual WPF checks at 100%, 125% and 150% DPI). See [hosted Windows CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) for the latest runner status. Live UAC, real changes, rollback and installer behavior still need manual verification.
+Latest local verification on this branch passed **147/147** checks (`6` build/packaging/workflow/README/smoke-guard + `123` headless self-tests + `18` offscreen bilingual WPF & concurrency checks at 100%, 125% and 150% DPI). See [hosted Windows CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) for the latest runner status. Live UAC, real changes, rollback and installer behavior still need manual verification.
 
 [Changelog](CHANGELOG.md) · [Engineering constraints](AGENTS.md) · [Release and WinGet checklist](docs/RELEASE_CHECKLIST.md)

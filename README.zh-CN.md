@@ -4,7 +4,7 @@
 
 合盖一夜，电量少了一截。用 PowerDesk 查清电脑何时醒过、哪些设备和进程还在活动，改过的设置也能从快照恢复。
 
-- **约 250 KB、零依赖**：纯系统 .NET Framework 4.x / WPF 单文件可执行程序，无 NuGet 包、无常驻服务、无需额外运行库。
+- **约 256 KB、零依赖**：纯系统 .NET Framework 4.x / WPF 单文件可执行程序，无 NuGet 包、无常驻服务、无需额外运行库。
 - **中/英文双语一键切换（`中文 / EN`）**：首次启动按系统显示语言自动匹配（中文系统默认 `zh-CN`，其余默认 `en-US`），顶部按钮即时无闪烁切换并轻量持久化偏好（配置损坏自动回退）。
 - **按需 UAC 与安全回滚**：主程序保持 `asInvoker`，写前自动备份 `.pow` 并在提权窗口二次核对指纹，只还原受影响的单项参数或设备开关。
 
@@ -90,6 +90,6 @@ flowchart TD
 
 脚本用系统 .NET Framework 的 C# 5 编译器重新构建，编译警告视为错误。解析、本地化字典一致性、模拟写入和双语离屏 WPF 检查均不请求 UAC。自测程序不含真实写入目标。另行运行 `.\dist\PowerDesk.SelfTest.exe --inspect` 或 `--probe` 可执行本机只读探测。
 
-当前分支最新本地验证通过 **142/142** 项测试（`4` 项构建/打包/工作流 + `122` 项无界面自测 + `16` 项双语离屏 WPF 校验，覆盖两种窗口尺寸及 100% / 125% / 150% 缩放）。托管环境状态见 [GitHub Actions CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml)。真实 UAC、系统变更、回滚和安装卸载仍需人工验收。
+当前分支最新本地验证通过 **147/147** 项测试（`6` 项构建/打包/工作流/README/静默演练门禁 + `123` 项无界面自测 + `18` 项双语离屏 WPF 与并发取消校验，覆盖两种窗口尺寸及 100% / 125% / 150% 缩放）。托管环境状态见 [GitHub Actions CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml)。真实 UAC、系统变更、回滚和安装卸载仍需人工验收。
 
 [变更记录](CHANGELOG.md) · [开发约定](AGENTS.md) · [人工验收与 WinGet 提交](docs/RELEASE_CHECKLIST.md)

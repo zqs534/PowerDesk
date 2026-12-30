@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+Release-readiness improvements toward `v0.2.0` (source version remains `0.1.1` pending manual UAC acceptance and tagging).
+
+### Added
+
+- **Zero-dependency bilingual UI (`zh-CN` / `en-US`)**: Pure C# 5 localization layer (`src/Core/Localization.cs`) covering all 4 navigation pages, status bars, buttons, Dry-Run review, portable trust notices, elevated confirmation dialogs, empty/error states, and redacted Markdown export headings. Auto-matches `CultureInfo.CurrentUICulture` on first launch, offers a one-click top-bar `中文 / EN` toggle with live flicker-free refresh, and persists preference fail-safely under `%LOCALAPPDATA%\PowerDesk\language.cfg`.
+- **Bilingual HiDPI preview screenshots & README upgrade**: Added `-ExportDocs` offscreen rendering in `tests/ShellChecks.ps1` to generate 10 clean synthetic HiDPI PNGs (`docs/images/*.png` and `docs/images/en/*.png`), refreshed `README.md` and `README.zh-CN.md`, and added README image existence & privacy checks in `tests/FixtureChecks.ps1`.
+- **One-click copy redacted summary**: Added **Copy Summary** / **复制脱敏摘要** on the Sleep page using the same `Redactor`-verified Markdown export pipeline so users can paste clean diagnostics straight into forums or GitHub Issues.
+- **Fact-based sleep anomaly guidance**: Added `src/Core/SleepAdvisor.cs` to surface concise, objective bilingual next-step hints on flagged sessions (high drain or `DRIPS < 80%`) based strictly on the parsed top offender category.
+- **Keyboard shortcuts & full tooltips**: Added `F5` refresh, `Ctrl+1..4` page switching (guarded while authorizing), `Esc` to cancel Dry-Run review, and full tooltips on long power plan names, dropdown items, devices, and drivers.
+- **Hosted-CI installer smoke test (`GAP-05`) & concurrency tests**: Added `.github/scripts/Smoke-Installer.ps1` (strictly fail-closed outside GitHub-hosted elevated Windows runners) to `.github/workflows/ci.yml` to verify silent install, payload hashes, Start Menu shortcut, Uninstall registry entry, `ChangeStore.IsProtectedLocation` ACLs, silent uninstall, and snapshot-directory preservation. Added deterministic gated-probe tests covering mid-flight async language switching, closing blocked during authorization, and cancellation/disposal cleanup.
+- **Release & WinGet readiness**: Reorganized `docs/RELEASE_CHECKLIST.md` with a 5-minute manual UAC acceptance checklist and `v0.2.0` / WinGet (`zqs534.PowerDesk`) command templates.
+
+### Testing and limitations
+
+- Local automated verification passed **147/147** checks (`6` build/packaging/workflow/README/smoke-guard + `123` headless self-tests + `18` offscreen bilingual WPF checks at 100%, 125% and 150% DPI) with zero compiler warnings under `.NET Framework 4.x csc.exe /langversion:5 /noconfig /nostdlib+ /warnaserror+`.
+- Both executables remain unsigned. Automated tests simulate writes and rollback without UAC. Live UAC, real power policy changes, real device wake changes, rollback, and installer installation/upgrade/uninstall still require manual verification. See the [release checklist](docs/RELEASE_CHECKLIST.md).
+
 ## v0.1.1 (2026-12-30)
 
 [Download PowerDesk v0.1.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.1)
