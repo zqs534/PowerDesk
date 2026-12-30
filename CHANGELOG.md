@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## v0.2.0 (2026-12-31)
 
-Release-readiness improvements toward `v0.2.0` (source version remains `0.1.1` pending manual UAC acceptance and tagging).
+[Download PowerDesk v0.2.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.2.0)
 
 ### Added
 
@@ -17,7 +17,8 @@ Release-readiness improvements toward `v0.2.0` (source version remains `0.1.1` p
 ### Testing and limitations
 
 - Local automated verification passed **147/147** checks (`6` build/packaging/workflow/README/smoke-guard + `123` headless self-tests + `18` offscreen bilingual WPF checks at 100%, 125% and 150% DPI) with zero compiler warnings under `.NET Framework 4.x csc.exe /langversion:5 /noconfig /nostdlib+ /warnaserror+`.
-- Both executables remain unsigned. Automated tests simulate writes and rollback without UAC. Live UAC, real power policy changes, real device wake changes, rollback, and installer installation/upgrade/uninstall still require manual verification. See the [release checklist](docs/RELEASE_CHECKLIST.md).
+- Local Windows laptop manual acceptance passed: standard-token startup and `zh-CN`/`en-US` UI switching, live UAC SleepStudy and `/requests` collection, reversible power preset change with protected `.pow` snapshot read-back and one-click rollback, and administrator installer install/uninstall preserving `%ProgramFiles%\PowerDesk.Snapshots.v2`.
+- Both executables remain unsigned; verify the download source and compare `SHA256SUMS.txt` before running or approving elevation. See the [release checklist](docs/RELEASE_CHECKLIST.md).
 
 ## v0.1.1 (2026-12-30)
 

@@ -14,7 +14,7 @@ Find out why your Windows laptop lost charge with the lid shut, what woke it, an
 
 ## Try it
 
-**[PowerDesk v0.1.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.1)** · [Portable EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/PowerDesk.exe) · [Installer](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/PowerDesk-Setup-0.1.1.exe) · [SHA-256 checksums](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/SHA256SUMS.txt)
+**[PowerDesk v0.2.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.2.0)** · [Portable EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.2.0/PowerDesk.exe) · [Installer](https://github.com/zqs534/PowerDesk/releases/download/v0.2.0/PowerDesk-Setup-0.2.0.exe) · [SHA-256 checksums](https://github.com/zqs534/PowerDesk/releases/download/v0.2.0/SHA256SUMS.txt)
 
 Use Windows 10 or 11 with .NET Framework 4.8 or later. The desktop UI supports **English** and **Simplified Chinese** (click **`中文 / EN`** in the top bar at any time); command parsers recognize both English and Chinese Windows output.
 
@@ -30,7 +30,7 @@ From the source folder, open a standard PowerShell session and run:
 For a silent install, run from the download folder:
 
 ```powershell
-.\PowerDesk-Setup-0.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+.\PowerDesk-Setup-0.2.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
 See [packaging and manual checks](docs/RELEASE_CHECKLIST.md).
@@ -88,6 +88,6 @@ flowchart TD
 
 The script compiles with the system .NET Framework C# 5 compiler (`/warnaserror+`) and runs simulated changes, parser fixtures, localization parity checks and offscreen bilingual WPF checks without UAC. The self-test executable excludes the real writer. Use `.\dist\PowerDesk.SelfTest.exe --inspect` and `--probe` separately for read-only hardware checks.
 
-Latest local verification on this branch passed **147/147** checks (`6` build/packaging/workflow/README/smoke-guard + `123` headless self-tests + `18` offscreen bilingual WPF & concurrency checks at 100%, 125% and 150% DPI). See [hosted Windows CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) for the latest runner status. Live UAC, real changes, rollback and installer behavior still need manual verification.
+Latest local verification on this branch passed **147/147** checks (`6` build/packaging/workflow/README/smoke-guard + `123` headless self-tests + `18` offscreen bilingual WPF & concurrency checks at 100%, 125% and 150% DPI). See [hosted Windows CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) for the latest runner status. Live UAC collection, reversible power policy modification with `.pow` backup and one-click rollback, and administrator installer install/uninstall (preserving recovery data) have passed local Windows manual acceptance. Both executables remain unsigned; verify `SHA256SUMS.txt` before running or approving elevation.
 
 [Changelog](CHANGELOG.md) · [Engineering constraints](AGENTS.md) · [Release and WinGet checklist](docs/RELEASE_CHECKLIST.md)

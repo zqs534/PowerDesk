@@ -1,6 +1,6 @@
 # PowerDesk 发布验收清单
 
-用于 v0.2.0 发布准备（当前源码基线版本仍保持 `v0.1.1`，待人工验收通过后再升版打 Tag）。以下复选框须由验收人根据实际运行结果填写。不要把模拟回滚、离屏截图或托管演练记为实机通过。
+用于 v0.2.0 正式版发布与复核。以下复选框须由验收人根据实际运行结果填写。不要把模拟回滚、离屏截图或托管演练记为实机通过。
 
 ## 1. 5 分钟本机人工 UAC 验收清单
 
@@ -44,8 +44,8 @@
 
 ```powershell
 $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-.\installer\Package.ps1 -Tag v0.1.1 -Compiler $compiler
-.\installer\Package.ps1 -Tag v0.1.1 -VerifyOnly
+.\installer\Package.ps1 -Tag v0.2.0 -Compiler $compiler
+.\installer\Package.ps1 -Tag v0.2.0 -VerifyOnly
 Get-Content .\dist\SHA256SUMS.txt
 ```
 
