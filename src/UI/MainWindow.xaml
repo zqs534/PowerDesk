@@ -416,10 +416,16 @@
                 <Border Style="{StaticResource Panel}" Margin="0,11,0,0" Padding="14,9,14,6">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top">
-                            <Button x:Name="Export" Style="{StaticResource Action}" DockPanel.Dock="Right" Padding="10,5" Content="导出脱敏报告"/>
-                            <Button x:Name="Study" Style="{StaticResource Primary}" DockPanel.Dock="Right" Padding="10,5" Margin="0,0,7,0" Content="授权采集睡眠报告 (UAC)"/>
+                            <Button x:Name="Export" Style="{StaticResource Action}" DockPanel.Dock="Right" Padding="9,5" Content="导出脱敏报告"/>
+                            <Button x:Name="CopySummary" Style="{StaticResource Action}" DockPanel.Dock="Right" Padding="9,5" Margin="0,0,6,0" Content="复制脱敏摘要"/>
+                            <Button x:Name="Study" Style="{StaticResource Primary}" DockPanel.Dock="Right" Padding="9,5" Margin="0,0,6,0" Content="授权采集睡眠报告 (UAC)"/>
                             <TextBlock x:Name="TimelineTitle" Style="{StaticResource Section}" Text="睡眠时间轴"/>
                         </DockPanel>
+                        <Border x:Name="SleepHintPanel" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                                Background="{StaticResource WarningFill}" CornerRadius="5" Padding="8,4" Margin="0,4,0,0">
+                            <TextBlock x:Name="SleepHint" FontSize="12" Foreground="{StaticResource Warning}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </Border>
                         <ListBox x:Name="Timeline" Style="{StaticResource Rows}" AutomationProperties.Name="睡眠会话"/>
                     </DockPanel>
                 </Border>

@@ -89,6 +89,10 @@ namespace PowerDesk.UI
             {
                 if (authorizing) { e.Cancel = true; notice = Strings.Get("Review.ClosingWhileAuthorizing"); ShowPage(); }
             };
+            Window.PreviewKeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
+            {
+                if (HandleKey(e.Key, System.Windows.Input.Keyboard.Modifiers)) e.Handled = true;
+            };
             Window.Closed += delegate
             {
                 closed = true;
@@ -99,6 +103,44 @@ namespace PowerDesk.UI
             };
             Set("Updated", Strings.Get("Common.Reading"));
             ApplyLanguage();
+        }
+
+        internal bool HandleKey(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers)
+        {
+            if (authorizing) return false;
+            if (key == System.Windows.Input.Key.F5 &&
+                modifiers == System.Windows.Input.ModifierKeys.None &&
+                Find<Button>("Refresh").IsEnabled)
+            {
+                failed = false; notice = null; Refresh(); InspectAsync();
+                return true;
+            }
+            if (key == System.Windows.Input.Key.Escape && review != null)
+            {
+                CancelReview(); Refresh();
+                return true;
+            }
+            if (modifiers == System.Windows.Input.ModifierKeys.Control)
+            {
+                int target = -1;
+                switch (key)
+                {
+                    case System.Windows.Input.Key.D1:
+                    case System.Windows.Input.Key.NumPad1: target = 0; break;
+                    case System.Windows.Input.Key.D2:
+                    case System.Windows.Input.Key.NumPad2: target = 1; break;
+                    case System.Windows.Input.Key.D3:
+                    case System.Windows.Input.Key.NumPad3: target = 2; break;
+                    case System.Windows.Input.Key.D4:
+                    case System.Windows.Input.Key.NumPad4: target = 3; break;
+                }
+                if (target >= 0 && target < pages.Length && pages[target].IsEnabled)
+                {
+                    pages[target].IsChecked = true;
+                    return true;
+                }
+            }
+            return false;
         }
 
         internal void SetLanguage(AppLanguage language, bool persist)
@@ -159,6 +201,8 @@ namespace PowerDesk.UI
 
             Find<Button>("DisableWake").Content = Strings.Get("Wake.DisableButton");
             Find<Button>("EnableWake").Content = Strings.Get("Wake.EnableButton");
+            Find<Button>("CopySummary").Content = Strings.Get("Sleep.CopyButton");
+            Find<Button>("CopySummary").ToolTip = Strings.Get("Sleep.CopyTooltip");
             Find<Button>("Preview").Content = Strings.Get("Policy.PreviewButton");
             Find<Button>("Rollback").Content = Strings.Get("Policy.RollbackButton");
             Find<Button>("Cancel").Content = Strings.Get("Review.Cancel");

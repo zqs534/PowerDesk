@@ -91,7 +91,7 @@ $auditChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2B:' }).Cou
 $transactionChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2C:' }).Count
 $hardeningChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M2:' }).Count
 $stressChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M6:' }).Count
-$expectedUi = 16
+$expectedUi = 17
 $total = 5 + $expectedUi + $checks
 $passed += 3 + [int]$workflowOk + [int]$readmeOk + $uiPassed
 if ($uiExit -ne 0 -or $uiPassed -ne $expectedUi) { Write-Host '[FAIL] Offscreen WPF checks incomplete' }

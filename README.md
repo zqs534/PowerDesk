@@ -62,7 +62,7 @@ An interrupted write blocks further changes. Open **Plans & History** and select
 
 ## Share a diagnostic
 
-Choose **Export Report** on the sleep page to save Markdown or JSON. The report combines current battery, sleep, request, wake and event data, distinguishing unavailable data from empty results. Names become report-local aliases. Raw XML, paths, request reasons and event messages stay out of the report. Timestamps and time zones remain, so review the file before sharing.
+Choose **Copy Summary** to put a redacted Markdown snapshot on your clipboard (ideal for GitHub Issues or forums), or **Export Report** on the sleep page to save Markdown or JSON. The report combines current battery, sleep, request, wake and event data, distinguishing unavailable data from empty results. Names become report-local aliases. Raw XML, paths, request reasons and event messages stay out of the report. Timestamps and time zones remain, so review the file before sharing.
 
 ## Architecture
 

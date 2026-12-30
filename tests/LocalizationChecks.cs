@@ -114,6 +114,41 @@ namespace PowerDesk.Tests
                 }
                 finally { Strings.SetLanguage(previous, false); }
             });
+
+            Check("Goal 3: SleepAdvisor returns factual bilingual guidance by offender type and null for normal sessions", delegate
+            {
+                AppLanguage previous = Strings.Current;
+                try
+                {
+                    SleepSession normal = new SleepSession
+                    {
+                        Duration = TimeSpan.FromHours(8), EnergyChangePercent = -2, DripsPercent = 95
+                    };
+                    Require(SleepAdvisor.Advise(null) == null && SleepAdvisor.Advise(normal) == null, "normal session flagged");
+                    string[] types = { "Networking", "Device", "Driver", "Process", "Service", "Activator", "Processor", "Other" };
+                    foreach (AppLanguage lang in new[] { AppLanguage.ZhCn, AppLanguage.EnUs })
+                    {
+                        Strings.SetLanguage(lang, false);
+                        var seen = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (string type in types)
+                        {
+                            SleepSession s = new SleepSession
+                            {
+                                Duration = TimeSpan.FromHours(2), EnergyChangePercent = -3, DripsPercent = 65
+                            };
+                            s.Offenders.Add(new Offender { Name = "Sample", Type = type, ActivePercent = 20, ActiveTime = TimeSpan.FromMinutes(24) });
+                            string advice = SleepAdvisor.Advise(s);
+                            Require(!string.IsNullOrWhiteSpace(advice), "empty advice for " + type);
+                            seen.Add(advice);
+                        }
+                        Require(seen.Count >= 5, "categories collapsed");
+                        SleepSession drainOnly = new SleepSession { Duration = TimeSpan.FromHours(2), EnergyChangePercent = -3, DripsPercent = 90 };
+                        SleepSession dripsOnly = new SleepSession { Duration = TimeSpan.FromHours(2), EnergyChangePercent = -0.5, DripsPercent = 70 };
+                        Require(SleepAdvisor.Advise(drainOnly) != SleepAdvisor.Advise(dripsOnly), "drain vs drips generic");
+                    }
+                }
+                finally { Strings.SetLanguage(previous, false); }
+            });
         }
     }
 }

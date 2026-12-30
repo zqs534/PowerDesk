@@ -389,7 +389,7 @@ try {
     $common = @('Heading','PageState','Workflow','LanguageToggle','Refresh','Updated','Source','Battery','Highlight','Description','Health','Capacity','Cycles','Voltage',
         'Scheme','Standby','Label0','Label1','Label2','Label3','ActivePlan','Device','Privilege')
     $checks = @{
-        Sleep = @('Study','Export','TimelineTitle','Timeline','TopTitle','Offenders','EventTitle','Events')
+        Sleep = @('Study','CopySummary','Export','TimelineTitle','Timeline','SleepHintPanel','TopTitle','Offenders','EventTitle','Events')
         Wake = @('RequestsButton','RequestTitle','Requests','DevicesTitle','Devices','EnableWake','DisableWake')
         Policy = @('PlanTitle','Plans','PresetTitle','Presets','Preview','Scope','HistoryTitle','History','Rollback')
         Review = @('ReviewTitle','Diff','ReviewDetail','Approve','Cancel')
@@ -625,6 +625,84 @@ try {
         [Threading.SynchronizationContext]::SetSynchronizationContext($oldSync)
     }
     Write-Host '[PASS] BUG-09: concurrent manual refresh queues and executes follow-up probe cleanly'
+    # Goal 3: CopySummary redacted clipboard export, SleepAdvisor hint visibility, keyboard navigation and long plan tooltip
+    $script:copied = $null
+    $type.GetField('ClipboardWriter', $flags).SetValue($shell, [Action[string]]{ param($text) $script:copied = $text })
+    $window.FindName('Sleep').IsChecked = $true
+    $sr = [IO.File]::OpenText((Join-Path $PSScriptRoot 'fixtures\sleep-en.xml'))
+    try { $sleepList = $sleepParser.Parse($sr).Value } finally { $sr.Dispose() }
+    $goal3Sessions = [Array]::CreateInstance($assembly.GetType('PowerDesk.Core.SleepSession'), $sleepList.Count)
+    $sleepList.CopyTo($goal3Sessions, 0)
+    Set-ShellField 'sessions' $goal3Sessions
+    Set-ShellField 'inspection' $fixture
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $window.FindName('Timeline').SelectedIndex = 0
+    $hintPanel = $window.FindName('SleepHintPanel')
+    $hintText = $window.FindName('SleepHint')
+    if ($hintPanel.Visibility -ne 'Visible' -or -not $hintText.Text -or $hintText.ToolTip -ne $hintText.Text) {
+        throw 'SleepHintPanel did not display factual guidance on anomalous session'
+    }
+    $window.FindName('Timeline').SelectedIndex = 1
+    if ($hintPanel.Visibility -ne 'Collapsed') {
+        throw 'SleepHintPanel remained visible on normal session'
+    }
+    $window.FindName('Timeline').SelectedIndex = 0
+    $window.FindName('CopySummary').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if (-not $script:copied -or !$script:copied.StartsWith('# PowerDesk') -or
+        $script:copied -match 'Keyboard|Audio|Stream\.exe|HID-PRIVATE|PrivateVendor|HarddiskVolume|<SleepStudy|PD-80') {
+        throw 'CopySummary produced empty or unredacted output'
+    }
+    $setLang.Invoke($shell, [object[]]@($enLang, $false))
+    $window.FindName('CopySummary').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if (-not $script:copied -or !$script:copied.StartsWith('# PowerDesk Redacted Diagnostics')) {
+        throw 'CopySummary did not localize to en-US'
+    }
+    $setLang.Invoke($shell, [object[]]@($zhLang, $false))
+    $type.GetField('ClipboardWriter', $flags).SetValue($shell, $null)
+    # Test Ctrl+1..4, F5 (guarded by Refresh.IsEnabled/authorizing) and Esc closing review via HandleKey
+    $handleKey = $type.GetMethod('HandleKey', $flags)
+    $noMod = [Windows.Input.ModifierKeys]::None
+    $ctrlMod = [Windows.Input.ModifierKeys]::Control
+    $ctrlPairs = @(@('D1','Overview'),@('D2','Sleep'),@('D3','Wake'),@('D4','Policy'),@('NumPad1','Overview'),@('NumPad4','Policy'))
+    foreach ($pair in $ctrlPairs) {
+        $k = [Enum]::Parse([Windows.Input.Key], $pair[0])
+        if (-not $handleKey.Invoke($shell, [object[]]@($k, $ctrlMod)) -or -not $window.FindName($pair[1]).IsChecked) {
+            throw "Ctrl+$($pair[0]) did not switch to $($pair[1])"
+        }
+    }
+    $longPlanName = 'Custom Energy Profile ' + ('Balanced ' * 8) + 'End'
+    $longPlan = New-Model 'Core.PowerPlan' @($planId, $longPlanName)
+    Set-Capability 'ActivePlan' $longPlan
+    $type.GetMethod('Render',$flags).Invoke($shell,$null)
+    if ($window.FindName('ActivePlan').ToolTip -ne $longPlanName) {
+        throw 'Long power plan name missing status bar tooltip'
+    }
+    $window.FindName('Overview').IsChecked = $true
+    $type.GetMethod('Render',$flags).Invoke($shell,$null)
+    if ($window.FindName('Scheme').ToolTip -ne $longPlanName) {
+        throw 'Long power plan name missing overview card tooltip'
+    }
+    Set-Capability 'ActivePlan' $plan
+    $type.GetMethod('Render',$flags).Invoke($shell,$null)
+    $window.FindName('Policy').IsChecked = $true
+    $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($window.FindName('Review').Visibility -ne 'Visible') { throw 'Preview did not open before Escape check' }
+    if ($handleKey.Invoke($shell, [object[]]@([Windows.Input.Key]::F5, $noMod))) {
+        throw 'F5 triggered while Dry-Run review was open'
+    }
+    Set-ShellField 'authorizing' $true
+    if ($handleKey.Invoke($shell, [object[]]@([Windows.Input.Key]::Escape, $noMod))) {
+        throw 'Escape cancelled review while authorizing'
+    }
+    Set-ShellField 'authorizing' $false
+    if (-not $handleKey.Invoke($shell, [object[]]@([Windows.Input.Key]::Escape, $noMod)) -or
+        $window.FindName('Review').Visibility -ne 'Collapsed') {
+        throw 'Escape did not cancel Dry-Run review'
+    }
+    if ($window.FindName('Refresh').ToolTip -notmatch 'F5' -or $window.FindName('Policy').ToolTip -notmatch 'Ctrl\+4') {
+        throw 'Shortcut tooltips missing'
+    }
+    Write-Host '[PASS] Goal 3: redacted clipboard summary, factual sleep hints, Ctrl+1..4/F5/Esc shortcuts and long plan tooltip'
     $window.FindName('Overview').IsChecked = $true
     if ($ExportDocs) {
         $docSize = [Windows.Size]::new(982,626)

@@ -22,6 +22,7 @@ namespace PowerDesk.UI
         private bool inspecting, authorizing, exporting, staleReview, failed;
         private string notice;
         private DateTime? inspected, studyAt, requestsAt;
+        internal Action<string> ClipboardWriter = Clipboard.SetText;
         private readonly List<PowerDiff> devices = new List<PowerDiff>();
         private readonly List<ChangeRecord> disabled = new List<ChangeRecord>();
         private PowerDiff[] options = new PowerDiff[0];
@@ -38,6 +39,7 @@ namespace PowerDesk.UI
             Choices("Presets").SelectionChanged += delegate { Controls(); };
             Choices("Plans").SelectionChanged += delegate { ShowPage(); Controls(); };
             ButtonNamed("Export").Click += delegate { ExportReport(); };
+            ButtonNamed("CopySummary").Click += delegate { CopySummaryReport(); };
             ButtonNamed("Study").Click += delegate { Authorize(ElevationAction.SleepStudy); };
             ButtonNamed("RequestsButton").Click += delegate { Authorize(ElevationAction.Requests); };
             ButtonNamed("Preview").Click += delegate
@@ -151,6 +153,7 @@ namespace PowerDesk.UI
             ButtonNamed("Study").IsEnabled = ready && supported;
             ButtonNamed("RequestsButton").IsEnabled = ButtonNamed("Refresh").IsEnabled = ready;
             ButtonNamed("Export").IsEnabled = ready;
+            ButtonNamed("CopySummary").IsEnabled = ready;
             ButtonNamed("Export").Content = Strings.Get(exporting ? "Sleep.Exporting" : "Sleep.ExportButton");
             ButtonNamed("Cancel").IsEnabled = review != null && !authorizing;
             if (review != null && !authorizing && !staleReview && (machine == null || machine.IsAdministrator != false ||
@@ -280,6 +283,36 @@ namespace PowerDesk.UI
             UpdateLists();
             Refresh();
             if (write) InspectAsync();
+        }
+
+        internal string BuildRedactedSummary()
+        {
+            Diagnostics data = new Diagnostics
+            {
+                Batteries = packs, Sessions = sessions, Requests = requests,
+                Armed = inspection == null ? null : inspection.Devices.Armed,
+                Wake = inspection == null ? null : inspection.Wake, Events = inspection == null ? null : inspection.Events
+            };
+            return data.Render(false, Redactor.ForCurrentUser());
+        }
+
+        private void CopySummaryReport()
+        {
+            if (closed || inspecting || authorizing || exporting || review != null) return;
+            try
+            {
+                string summary = BuildRedactedSummary();
+                Action<string> writer = ClipboardWriter ?? Clipboard.SetText;
+                writer(summary);
+                failed = false;
+                notice = Strings.Get("Notice.CopiedSummary");
+            }
+            catch (Exception)
+            {
+                failed = true;
+                notice = Strings.Get("Notice.CopyFailed");
+            }
+            if (!closed) { Controls(); ShowPage(); }
         }
 
         private async void ExportReport()
@@ -504,6 +537,10 @@ namespace PowerDesk.UI
         {
             int i = Rows("Timeline").SelectedIndex;
             SleepSession item = sessions != null && i >= 0 && i < sessions.Length ? sessions[i] : null;
+            string hint = SleepAdvisor.Advise(item);
+            Find<Border>("SleepHintPanel").Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
+            Set("SleepHint", hint ?? "");
+            Find<TextBlock>("SleepHint").ToolTip = hint;
             Rows("Offenders").Items.Clear();
             Rows("Events").Items.Clear();
             if (item == null || item.Offenders.Count == 0) AddRow("Offenders", Strings.Get(item == null ? "Sleep.OffendersSelect" : "Sleep.OffendersNone"));
