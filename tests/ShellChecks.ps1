@@ -703,6 +703,129 @@ try {
         throw 'Shortcut tooltips missing'
     }
     Write-Host '[PASS] Goal 3: redacted clipboard summary, factual sleep hints, Ctrl+1..4/F5/Esc shortcuts and long plan tooltip'
+    # Goal 4: deterministic async concurrency, language switch during refresh, and window close cancellation
+    $fw = @('Framework64', 'Framework') | ForEach-Object {
+        Join-Path ([Environment]::GetFolderPath('Windows')) ("Microsoft.NET\{0}\v4.0.30319" -f $_)
+    } | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'csc.exe') } | Select-Object -First 1
+    if (-not $fw) { throw 'System .NET Framework 4.x csc.exe missing' }
+    $probeDir = Join-Path ([IO.Path]::GetTempPath()) ('PowerDesk-Probe-' + [Guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($probeDir) | Out-Null
+    $probeCs = Join-Path $probeDir 'GatedMachineProbe.cs'
+    $probeDll = Join-Path $probeDir 'GatedProbe.dll'
+    [IO.File]::WriteAllText($probeCs, @'
+using System;
+using System.Threading;
+using PowerDesk.Core;
+namespace PowerDesk.Tests {
+    public sealed class GatedMachineProbe : IMachineProbe {
+        public readonly ManualResetEventSlim Started = new ManualResetEventSlim(false);
+        public readonly ManualResetEventSlim Release = new ManualResetEventSlim(false);
+        public OperationResult<BatteryStatus> ReadBattery() {
+            Started.Set();
+            Release.Wait(5000);
+            return OperationResult<BatteryStatus>.Ok(new BatteryStatus(true, true, false, 85, null));
+        }
+        public OperationResult<bool> ReadModernStandby() { return OperationResult<bool>.Ok(true); }
+        public OperationResult<bool> ReadAdministrator() { return OperationResult<bool>.Ok(false); }
+        public OperationResult<PowerPlan> ReadActivePlan() {
+            return OperationResult<PowerPlan>.Ok(new PowerPlan(new Guid("381b4222-f694-41f0-9685-ff5bb260df2e"), "Balanced"));
+        }
+    }
+}
+'@, [Text.Encoding]::UTF8)
+    $resolveHandler = [ResolveEventHandler]{
+        param($sender, $eventArgs)
+        if ($eventArgs.Name.StartsWith('PowerDesk,', [StringComparison]::Ordinal)) { return $assembly }
+        return $null
+    }
+    try {
+        & (Join-Path $fw 'csc.exe') /nologo /noconfig /nostdlib+ /langversion:5 /warn:4 /warnaserror+ /target:library "/reference:$fw\mscorlib.dll" "/reference:$fw\System.dll" "/reference:$path" "/out:$probeDll" $probeCs
+        if ($LASTEXITCODE -ne 0) { throw "GatedMachineProbe compile failed ($LASTEXITCODE)" }
+        $probeAsm = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($probeDll))
+    } finally {
+        if (Test-Path -LiteralPath $probeDir) { Remove-Item -LiteralPath $probeDir -Recurse -Force }
+    }
+    $gatedProbeType = $null
+    $oldSync4 = [Threading.SynchronizationContext]::Current
+    [AppDomain]::CurrentDomain.add_AssemblyResolve($resolveHandler)
+    try {
+        $gatedProbeType = $probeAsm.GetType('PowerDesk.Tests.GatedMachineProbe', $true)
+        $probe1 = [Activator]::CreateInstance($gatedProbeType)
+        $s1 = [Activator]::CreateInstance($type, $flags, $null, [object[]]@($probe1), $null)
+        $type.GetField('PersistLanguage', $flags).SetValue($s1, $false)
+        $setLang.Invoke($s1, [object[]]@($zhLang, $false))
+        $w1 = $type.GetField('Window', $flags).GetValue($s1)
+        try {
+            [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+            $t1 = $type.GetMethod('RefreshProbeAsync', $flags).Invoke($s1, $null)
+            if (-not $probe1.Started.Wait(5000)) { throw 'Gated probe did not start' }
+            if (-not $type.GetField('probing', $flags).GetValue($s1)) { throw 'Shell did not enter probing state' }
+            $w1.FindName('LanguageToggle').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            if ($w1.FindName('NavSleepText').Text -cne 'Sleep Audit') { throw 'Mid-flight toggle to en-US failed' }
+            $w1.FindName('LanguageToggle').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            $w1.FindName('LanguageToggle').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            $probe1.Release.Set()
+            $pump1 = [Windows.Threading.DispatcherFrame]::new()
+            $watch1 = [Diagnostics.Stopwatch]::StartNew()
+            $tick1 = [Windows.Threading.DispatcherTimer]::new()
+            $tick1.Interval = [TimeSpan]::FromMilliseconds(15)
+            $tick1.add_Tick({ if ($t1.IsCompleted -or $watch1.Elapsed.TotalSeconds -gt 8) { $pump1.Continue = $false } })
+            $tick1.Start()
+            try { [Windows.Threading.Dispatcher]::PushFrame($pump1) } finally { $tick1.Stop() }
+            if (-not $t1.IsCompleted -or $t1.IsFaulted -or $type.GetField('probing', $flags).GetValue($s1) -or
+                $w1.FindName('Device').Text -cne 'Laptop' -or $w1.FindName('Privilege').Text -cne 'Standard' -or
+                $w1.FindName('Source').Text -cne 'AC Power') {
+                throw 'Language switch during in-flight async refresh failed or reverted language'
+            }
+        } finally {
+            $probe1.Release.Set()
+            $w1.Close()
+            [Threading.SynchronizationContext]::SetSynchronizationContext($oldSync4)
+        }
+        $probe2 = [Activator]::CreateInstance($gatedProbeType)
+        $s2 = [Activator]::CreateInstance($type, $flags, $null, [object[]]@($probe2), $null)
+        $type.GetField('PersistLanguage', $flags).SetValue($s2, $false)
+        $w2 = $type.GetField('Window', $flags).GetValue($s2)
+        try {
+            [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+            $type.GetField('authorizing', $flags).SetValue($s2, $true)
+            $w2.Close()
+            if ($type.GetField('closed', $flags).GetValue($s2)) { throw 'Window closed while authorizing' }
+            $type.GetField('authorizing', $flags).SetValue($s2, $false)
+            $t2 = $type.GetMethod('RefreshProbeAsync', $flags).Invoke($s2, $null)
+            if (-not $probe2.Started.Wait(5000)) { throw 'Second gated probe did not start' }
+            $w2.Close()
+            $life2 = $type.GetField('lifetime', $flags).GetValue($s2)
+            $timer2 = $type.GetField('timer', $flags).GetValue($s2)
+            if (-not $type.GetField('closed', $flags).GetValue($s2) -or -not $life2.IsCancellationRequested -or $timer2.IsEnabled) {
+                throw 'Window.Close did not cancel lifetime or stop timer'
+            }
+            $probe2.Release.Set()
+            $pump2 = [Windows.Threading.DispatcherFrame]::new()
+            $watch2 = [Diagnostics.Stopwatch]::StartNew()
+            $tick2 = [Windows.Threading.DispatcherTimer]::new()
+            $tick2.Interval = [TimeSpan]::FromMilliseconds(15)
+            $tick2.add_Tick({ if ($t2.IsCompleted -or $watch2.Elapsed.TotalSeconds -gt 8) { $pump2.Continue = $false } })
+            $tick2.Start()
+            try { [Windows.Threading.Dispatcher]::PushFrame($pump2) } finally { $tick2.Stop() }
+            $disposed = $false
+            try { $life2.Cancel() } catch [ObjectDisposedException] { $disposed = $true }
+            if (-not $disposed) {
+                try { $null = $life2.Token.WaitHandle } catch [ObjectDisposedException] { $disposed = $true }
+            }
+            if (-not $t2.IsCompleted -or $t2.IsFaulted -or $type.GetField('probing', $flags).GetValue($s2) -or
+                -not $type.GetField('stopped', $flags).GetValue($s2) -or -not $disposed) {
+                throw 'Window close cleanup did not complete or dispose lifetime'
+            }
+        } finally {
+            $probe2.Release.Set()
+            if (-not $type.GetField('closed', $flags).GetValue($s2)) { $w2.Close() }
+            [Threading.SynchronizationContext]::SetSynchronizationContext($oldSync4)
+        }
+    } finally {
+        [AppDomain]::CurrentDomain.remove_AssemblyResolve($resolveHandler)
+    }
+    Write-Host '[PASS] Goal 4: mid-flight async language switch, close blocking during UAC and cancellation cleanup'
     $window.FindName('Overview').IsChecked = $true
     if ($ExportDocs) {
         $docSize = [Windows.Size]::new(982,626)

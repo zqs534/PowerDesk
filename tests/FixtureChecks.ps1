@@ -76,6 +76,27 @@ foreach ($docName in 'README.md','README.zh-CN.md') {
     }
 }
 if ($readmeOk) { Write-Host '[PASS] Goal 2: README bilingual image links exist (>10 KB) and contain no local paths/identities' }
+$smokeOk = $true
+$ciYaml = Get-Content -LiteralPath (Join-Path $project '.github\workflows\ci.yml') -Raw -Encoding UTF8
+$smokeScript = Join-Path $project '.github\scripts\Smoke-Installer.ps1'
+if ($ciYaml -notmatch 'Smoke-Installer\.ps1' -or
+    $ciYaml -notmatch "env\.RUNNER_ENVIRONMENT == 'github-hosted'" -or
+    !(Test-Path -LiteralPath $smokeScript -PathType Leaf)) {
+    Write-Host '[FAIL] Goal 4: ci.yml missing hosted-only Smoke-Installer.ps1 step'
+    $smokeOk = $false
+} elseif ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') {
+    $blocked = $false
+    try { & $smokeScript -SetupPath (Join-Path $project 'dist\PowerDesk.exe') } catch {
+        if ($_.Exception.Message -ceq 'Installer smoke test only runs on GitHub-hosted Windows runners.') {
+            $blocked = $true
+        } else { throw }
+    }
+    if (!$blocked) {
+        Write-Host '[FAIL] Goal 4: Smoke-Installer.ps1 did not fail closed outside hosted CI'
+        $smokeOk = $false
+    }
+}
+if ($smokeOk) { Write-Host '[PASS] Goal 4: hosted-only installer smoke step wired and fails closed locally' }
 $lines = @(& (Join-Path $project 'dist\PowerDesk.SelfTest.exe'))
 $testExit = $LASTEXITCODE
 $lines | ForEach-Object { Write-Host $_ }
@@ -91,12 +112,12 @@ $auditChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2B:' }).Cou
 $transactionChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2C:' }).Count
 $hardeningChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M2:' }).Count
 $stressChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M6:' }).Count
-$expectedUi = 17
-$total = 5 + $expectedUi + $checks
-$passed += 3 + [int]$workflowOk + [int]$readmeOk + $uiPassed
+$expectedUi = 18
+$total = 6 + $expectedUi + $checks
+$passed += 3 + [int]$workflowOk + [int]$readmeOk + [int]$smokeOk + $uiPassed
 if ($uiExit -ne 0 -or $uiPassed -ne $expectedUi) { Write-Host '[FAIL] Offscreen WPF checks incomplete' }
 Write-Host ("FixtureChecks: {0}/{1} passed" -f $passed, $total)
-if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or !$readmeOk -or
+if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or !$readmeOk -or !$smokeOk -or
     $checks - $batteryChecks - $auditChecks - $transactionChecks - $hardeningChecks - $stressChecks -lt 25 -or
     $hardeningChecks -lt 14 -or $stressChecks -lt 33 -or
     $batteryChecks -lt 10 -or $auditChecks -lt 19 -or $transactionChecks -lt 17 -or $passed -ne $total) {
