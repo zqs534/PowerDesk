@@ -146,6 +146,17 @@ namespace PowerDesk.Tests
                 Require(!failed.Success && !failed.Message.Contains("DemoPrivate") &&
                     Directory.GetFileSystemEntries(directory).Length == 0, "exception leak");
             });
+
+            Check("2A: LocalScanTime without ScanTime parses with local timezone offset", delegate
+            {
+                const string xml = "<BatteryReport xmlns='http://schemas.microsoft.com/battery/2012'>" +
+                    "<ReportInformation><LocalScanTime>2026-04-30T18:00:00</LocalScanTime></ReportInformation>" +
+                    "<Batteries><Battery><Id>LocalPack</Id></Battery></Batteries></BatteryReport>";
+                BatteryReport r = Value(Parser.Parse(new StringReader(xml)));
+                DateTimeOffset expected = DateTimeOffset.Parse("2026-04-30T18:00:00",
+                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal);
+                Require(r.GeneratedAt.HasValue && r.GeneratedAt.Value.EqualsExact(expected), "local offset lost");
+            });
         }
     }
 }

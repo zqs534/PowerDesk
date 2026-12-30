@@ -138,6 +138,21 @@ namespace PowerDesk.Tests
                 Require(output.Contains("Power OK") && redactor.Redact(input) == output &&
                     redactor.Redact(output) == output, "unstable redaction");
             });
+
+            Check("Redactor: NT device paths, punctuated 8.3 names and self-closing XML network tags", delegate
+            {
+                string nt = @"Process \Device\HarddiskVolume3\Users\OtherPerson\Private\tool.exe active";
+                string ntMasked = redactor.Redact(nt);
+                Require(!ntMasked.Contains("OtherPerson") && !ntMasked.Contains("Private") && !ntMasked.Contains("HarddiskVolume"), "NT path leak");
+                foreach (string shortSample in new[] { "'ALICE~1'", "(TEMPUS~1)", "[DOCUME~1]", "SECRET~1,", "dir=NAME~1;" })
+                {
+                    string masked = redactor.Redact(shortSample);
+                    Require(!masked.Contains("~1") && masked.Contains("███"), "punctuated 8.3 leak");
+                }
+                string selfClosing = "<SSID name=\"HomeSecret\"/>\r\nPower OK";
+                string scMasked = redactor.Redact(selfClosing);
+                Require(!scMasked.Contains("HomeSecret") && scMasked.Contains("Power OK"), "self-closing SSID swallowed tail");
+            });
         }
 
         private static void CheckParsers()

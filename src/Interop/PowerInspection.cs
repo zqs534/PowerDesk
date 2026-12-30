@@ -90,9 +90,19 @@ namespace PowerDesk.Interop
             return error == 0 && value <= policy.Maximum ? (uint?)value : null;
         }
 
+        internal static bool HasDuplicatePlans(IEnumerable<PowerPlan> plans)
+        {
+            if (plans == null) return false;
+            HashSet<Guid> seen = new HashSet<Guid>();
+            foreach (PowerPlan plan in plans)
+                if (plan == null || plan.Id == Guid.Empty || !seen.Add(plan.Id)) return true;
+            return false;
+        }
+
         internal static PowerPlan[] Enumerate()
         {
             List<PowerPlan> plans = new List<PowerPlan>();
+            HashSet<Guid> seen = new HashSet<Guid>();
             for (uint i = 0; i < 1024; ++i)
             {
                 // powrprof.h POWER_DATA_ACCESSOR, ACCESS_SCHEME = 16.
@@ -100,7 +110,7 @@ namespace PowerDesk.Interop
                 Guid id;
                 uint code = PowerEnumerate(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 16, i, out id, ref size);
                 if (code == 259) return plans.ToArray(); // ERROR_NO_MORE_ITEMS
-                if (code != 0 || size != 16 || id == Guid.Empty) return null;
+                if (code != 0 || size != 16 || id == Guid.Empty || !seen.Add(id)) return null;
                 IntPtr ptr = Marshal.AllocHGlobal(16);
                 try
                 {
@@ -198,7 +208,7 @@ namespace PowerDesk.Interop
             if (view.Active != null) Fill(view.Active.Id, view.Values);
             if (!transaction && view.Plans != null)
                 foreach (PowerPlan p in view.Plans)
-                    if (view.Active == null || p.Id != view.Active.Id)
+                    if (p != null && (view.Active == null || p.Id != view.Active.Id) && !view.alternatives.ContainsKey(p.Id))
                     {
                         var other = new Dictionary<PolicySetting, uint?[]>();
                         Fill(p.Id, other);

@@ -159,6 +159,102 @@ namespace PowerDesk.Tests
                     foreach (string leak in new[] { "Alice", "LAB-99", "Users", "PRIVATE", "HouseNet", "SSID", "~1", "SleepStudy", "Audio" })
                         Require(!text.Contains(leak), "leak");
                 });
+            Check("2B: short/common identities do not break diagnostic exports or hardware labels", delegate
+            {
+                Diagnostics d = new Diagnostics
+                {
+                    Batteries = new[] { new BatteryInfo { Name = "Pack1", DesignCapacityMWh = 50000, FullChargeCapacityMWh = 45000 } },
+                    Sessions = Study("en"),
+                    Requests = new[] { new PowerRequest { Kind = RequestKind.System, OwnerKind = RequestOwner.Process, Owner = "App.exe" } },
+                    Armed = new[] { "Dell Precision Touchpad" },
+                    Wake = new WakeHistory { Count = 1, SourceCount = 1, Sources = new[] { "Device" } },
+                    Events = new[] { new PowerEvent { Id = 507, Time = DateTimeOffset.UtcNow } }
+                };
+                foreach (var pair in new[] { new[] { "pc", "DESK" }, new[] { "dev", "DELL" }, new[] { "tim", "HP" }, new[] { "id", "TIME" } })
+                {
+                    Redactor r = new Redactor(pair[0], pair[1]);
+                    string md = d.Render(false, r);
+                    string js = d.Render(true, r);
+                    Require(md.StartsWith("# PowerDesk") && md.Contains("healthPct") && js.StartsWith("{") && js.Contains("\"device\""),
+                        "export failed for " + pair[0] + "/" + pair[1]);
+                }
+                Redactor shortRedactor = new Redactor("pc", "DESK");
+                Require(shortRedactor.Redact("healthPct PowerDesk device") == "healthPct PowerDesk device" &&
+                    shortRedactor.Redact(@"DOMAIN\pc on DESK") == @"DOMAIN\███ on ███", "word boundary");
+                Require(Redactor.HardwareLabel("Dell Precision Touchpad") == "Dell Precision Touchpad", "hardware label");
+            });
+            Check("2B: Wi-Fi adapter names survive Redactor.Label, ReportChannel and device inventory while SSIDs stay masked", delegate
+            {
+                string nic = "Intel(R) Wi-Fi 6E AX211 160MHz";
+                string nic2 = "Realtek 8852BE Wireless LAN WiFi 6 PCI-E NIC";
+                Require(Redactor.Label(nic) == nic && Redactor.OwnerLabel(nic) == nic &&
+                    Redactor.Label(nic2) == nic2 && Redactor.HardwareLabel(nic) == nic, "Wi-Fi NIC masked");
+                foreach (string net in new[] { "SSID: HomeNet", "Wi-Fi 名称: HomeNet", "WiFi name: Office", "无线网络名称: Guest" })
+                    Require(Redactor.Label(net) == "███", "network name leaked");
+                SleepSession session = new SleepSession { Type = "Modern Standby", Duration = TimeSpan.FromHours(1), DripsPercent = 70 };
+                session.Offenders.Add(new Offender { Name = nic, Type = "Device", ActiveTime = TimeSpan.FromMinutes(10), ActivePercent = 16 });
+                ReportChannel ch = new ReportChannel { Sessions = new[] { session },
+                    Requests = new[] { new PowerRequest { Kind = RequestKind.System, OwnerKind = RequestOwner.Driver, Owner = nic } } };
+                ReportChannel decodedSleep = ReportChannel.Decode(ElevationAction.SleepStudy, ch.Encode(ElevationAction.SleepStudy));
+                ReportChannel decodedReq = ReportChannel.Decode(ElevationAction.Requests, ch.Encode(ElevationAction.Requests));
+                Require(decodedSleep.Sessions[0].Offenders[0].Name == nic && decodedReq.Requests[0].Owner == nic, "channel masked Wi-Fi");
+                var inv = new DeviceInventory { Armed = new[] { nic }, All = new[] { nic }, Programmable = new[] { nic } };
+                uint state;
+                Require(DeviceInventory.SafeName(nic) && inv.Resolve(DeviceInventory.Key(nic), out state) == nic && state == 1, "inventory");
+            });
+            Check("2B: SleepStudy >365d span, alias fallback and ReportChannel ReadStamp bounds", delegate
+            {
+                string xml = "<SleepStudy><Sessions>" +
+                    "<Session Type='Sleep' EntryTimestamp='2020-01-01T00:00:00Z' ExitTimestamp='2026-05-01T00:00:00Z' DripsPercent='90'/>" +
+                    "<Session Type='Modern Standby' EntryTimestamp='0' EntryTimestampLocal='2026-05-04T22:00:00+08:00' " +
+                    "ExitTimestamp='N/A' ExitTimestampLocal='2026-05-05T00:00:00+08:00' " +
+                    "DripsPercent='N/A' LowPowerStatePercent='82.5' EnergyChangeMWh='N/A' EnergyChange='-500' " +
+                    "EntryFullCapacity='-1' EntryFullChargeCapacity='50000'/>" +
+                    "<Session Type='Sleep' EntryTimestamp='0001-01-01T00:00:00Z' Duration='PT1H'/>" +
+                    "</Sessions></SleepStudy>";
+                SleepSession[] parsed = Value(new SleepStudyParser().Parse(new StringReader(xml))).ToArray();
+                Require(parsed.Length == 3, "session count");
+                ReportChannel roundtrip = ReportChannel.Decode(ElevationAction.SleepStudy,
+                    new ReportChannel { Sessions = parsed }.Encode(ElevationAction.SleepStudy));
+                SleepSession fallback = roundtrip.Sessions.Single(s => s.DripsPercent == 82.5);
+                Require(fallback.Duration == TimeSpan.FromHours(2) && fallback.EnergyChangeMWh == -500 &&
+                    fallback.EnergyChangePercent == -1, "alias fallback");
+                SleepSession jump = roundtrip.Sessions.Single(s => s.DripsPercent == 90);
+                Require(jump.End == null && jump.Duration == null, ">365d span not cleared");
+                // Out-of-range ReadStamp ticks must throw InvalidDataException and map to Integrity in broker.
+                byte[] badTicks;
+                using (MemoryStream ms = new MemoryStream())
+                using (BinaryWriter w = new BinaryWriter(ms))
+                {
+                    w.Write(1); w.Write(-2L); w.Write(-1L); w.Write(-1L);
+                    w.Write((ushort)5); w.Write(Encoding.UTF8.GetBytes("Sleep"));
+                    w.Write(long.MinValue); w.Write(-101.0); w.Write(-101.0); w.Write(0);
+                    badTicks = ms.ToArray();
+                }
+                bool invalidData = false;
+                try { ReportChannel.Decode(ElevationAction.SleepStudy, badTicks); }
+                catch (InvalidDataException) { invalidData = true; }
+                Require(invalidData, "bad ticks did not throw InvalidDataException");
+                var badReply = ElevationBroker.Simulate(ElevationAction.SleepStudy, (nonce, action) =>
+                    ElevationBroker.SimulateReply(nonce, action, new ReportChannel
+                    {
+                        Sessions = new[] { new SleepSession { DripsPercent = -1 } }
+                    }, false));
+                Require(badReply.Error == ErrorCode.Integrity, "decode failure did not map to Integrity");
+            });
+            Check("2B: powercfg requests tolerates colon/[tag] reason lines and all_devices tolerates control chars in unrelated entries", delegate
+            {
+                string reqText = "DISPLAY:\n[PROCESS] Video.exe\nPlaying audio:\n[Audio] Active stream\nSystem: keep awake\n" +
+                    "SYSTEM:\n[DRIVER] Audio\nWindows Update:\nAWAYMODE:\nNone.";
+                var parsedReq = Value(parser.Parse(new StringReader(reqText)));
+                Require(parsedReq.Count == 2 && parsedReq[0].Owner == "Video.exe" && parsedReq[1].Owner == "Audio", "reason broke requests");
+                string devText = "USB Keyboard\nBroken\tDriver\nIntel(R) Wi-Fi 6E AX211 160MHz";
+                string[] all = Value(parser.ParseDevices(new StringReader(devText)));
+                var inv = new DeviceInventory { All = all, Programmable = all, Armed = new[] { "USB Keyboard", "Intel(R) Wi-Fi 6E AX211 160MHz" } };
+                var eligible = inv.Eligible().Select(p => p.Key).ToArray();
+                Require(eligible.Length == 2 && eligible.Contains("USB Keyboard") && eligible.Contains("Intel(R) Wi-Fi 6E AX211 160MHz") &&
+                    !eligible.Contains("Broken\tDriver"), "unrelated control-char device poisoned inventory");
+            });
         }
     }
 }

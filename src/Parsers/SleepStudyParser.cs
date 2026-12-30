@@ -46,12 +46,28 @@ namespace PowerDesk.Parsers
                     if (item.Start.HasValue && item.End.HasValue)
                     {
                         if (item.End < item.Start) throw new InvalidDataException();
-                        item.Duration = item.End - item.Start;
+                        TimeSpan span = item.End.Value - item.Start.Value;
+                        if (span > TimeSpan.FromDays(365))
+                        {
+                            item.End = null;
+                            item.Duration = null;
+                        }
+                        else item.Duration = span;
                     }
                     else if (item.Duration.HasValue)
                     {
-                        if (item.Start.HasValue) item.End = item.Start + item.Duration;
-                        else if (item.End.HasValue) item.Start = item.End - item.Duration;
+                        long margin = TimeSpan.FromDays(1).Ticks;
+                        long deltaTicks = item.Duration.Value.Ticks;
+                        if (item.Start.HasValue)
+                        {
+                            if (item.Start.Value.UtcTicks <= DateTimeOffset.MaxValue.Ticks - margin - deltaTicks)
+                                item.End = item.Start.Value + item.Duration.Value;
+                        }
+                        else if (item.End.HasValue)
+                        {
+                            if (item.End.Value.UtcTicks >= margin + deltaTicks)
+                                item.Start = item.End.Value - item.Duration.Value;
+                        }
                     }
                     if (item.DripsPercent == null)
                         item.DripsPercent = Share(Span(node, "LowPowerStateTime", "DripsResidencyInUs", "SleepSwDripsResidencyInUs"), item.Duration);
@@ -124,37 +140,60 @@ namespace PowerDesk.Parsers
 
         private static DateTimeOffset? Stamp(XElement node, params string[] keys)
         {
-            DateTimeOffset stamp;
-            string s = Field(node, keys);
-            return s != null && s.Length >= 10 && DateTimeOffset.TryParse(s, Invariant,
-                DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal, out stamp) ? (DateTimeOffset?)stamp : null;
+            long margin = TimeSpan.FromDays(1).Ticks;
+            foreach (string key in keys)
+            {
+                DateTimeOffset stamp;
+                string s = Field(node, key);
+                if (s != null && s.Length >= 10 && DateTimeOffset.TryParse(s, Invariant,
+                    DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal, out stamp) &&
+                    stamp.UtcTicks >= margin && stamp.UtcTicks <= DateTimeOffset.MaxValue.Ticks - margin)
+                    return stamp;
+            }
+            return null;
         }
 
         private static long? Number(XElement node, params string[] keys)
         {
-            long v;
-            return long.TryParse(Field(node, keys), NumberStyles.Integer, Invariant, out v) &&
-                v > -int.MaxValue && v < int.MaxValue ? (long?)v : null;
+            foreach (string key in keys)
+            {
+                long v;
+                if (long.TryParse(Field(node, key), NumberStyles.Integer, Invariant, out v) &&
+                    v > -int.MaxValue && v < int.MaxValue) return v;
+            }
+            return null;
         }
 
         private static long? Unsigned(XElement node, params string[] keys)
         {
-            long? value = Number(node, keys);
-            return value >= 0 ? value : null;
+            foreach (string key in keys)
+            {
+                long? value = Number(node, key);
+                if (value >= 0) return value;
+            }
+            return null;
         }
 
         private static double? SignedPercent(XElement node, params string[] keys)
         {
-            double v;
-            string s = Field(node, keys);
-            return s != null && double.TryParse(s.TrimEnd('%', '％'), NumberStyles.Float, Invariant, out v)
-                && v >= -100 && v <= 100 ? (double?)v : null;
+            foreach (string key in keys)
+            {
+                double v;
+                string s = Field(node, key);
+                if (s != null && double.TryParse(s.TrimEnd('%', '％'), NumberStyles.Float, Invariant, out v) &&
+                    v >= -100 && v <= 100) return v;
+            }
+            return null;
         }
 
         private static double? Percent(XElement node, params string[] keys)
         {
-            double? value = SignedPercent(node, keys);
-            return value >= 0 ? value : null;
+            foreach (string key in keys)
+            {
+                double? value = SignedPercent(node, key);
+                if (value >= 0) return value;
+            }
+            return null;
         }
 
         private static double? Share(TimeSpan? part, TimeSpan? total)

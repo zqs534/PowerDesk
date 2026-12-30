@@ -75,6 +75,16 @@ namespace PowerDesk.Tests
                         Directory.GetFiles(directory).Length == 0, "failed transport did not close");
                 }
             });
+
+            Check("Elevation: 3-minute ticket window aligns with wait timeout and tolerates small NTP skew", delegate
+            {
+                long now = DateTime.UtcNow.Ticks;
+                Require(ElevationBroker.IsTicketValid(now + TimeSpan.FromMinutes(3).Ticks, now), "3m ticket rejected");
+                Require(ElevationBroker.IsTicketValid(now + TimeSpan.FromMinutes(3).Ticks + TimeSpan.FromSeconds(15).Ticks, now),
+                    "minor clock skew rejected");
+                Require(!ElevationBroker.IsTicketValid(now - 1, now), "expired ticket accepted");
+                Require(!ElevationBroker.IsTicketValid(now + TimeSpan.FromMinutes(5).Ticks, now), "far-future ticket accepted");
+            });
         }
 
         private static void CheckProcesses()

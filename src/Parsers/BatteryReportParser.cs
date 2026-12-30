@@ -25,8 +25,8 @@ namespace PowerDesk.Parsers
                     return Invalid();
 
                 XElement header = root.Element(ns + "ReportInformation");
-                DateTimeOffset? scan = Stamp(Field(header, "ScanTime"));
-                DateTimeOffset? local = Stamp(Field(header, "LocalScanTime"));
+                DateTimeOffset? scan = Stamp(Field(header, "ScanTime"), false);
+                DateTimeOffset? local = Stamp(Field(header, "LocalScanTime"), true);
                 BatteryReport result = new BatteryReport { GeneratedAt = scan ?? local };
                 foreach (XElement node in Rows(root, "Batteries", "Battery"))
                 {
@@ -89,17 +89,18 @@ namespace PowerDesk.Parsers
             return BatteryInfo.Valid(value) ? value : null;
         }
 
-        private static DateTimeOffset? Stamp(string raw)
+        private static DateTimeOffset? Stamp(string raw, bool assumeLocal = false)
         {
             if (raw == null || raw.Length < 10 || raw[4] != '-' || raw[7] != '-') return null;
             DateTimeOffset stamp;
-            return DateTimeOffset.TryParse(raw, Invariant, DateTimeStyles.AssumeUniversal, out stamp)
+            return DateTimeOffset.TryParse(raw, Invariant,
+                assumeLocal ? DateTimeStyles.AssumeLocal : DateTimeStyles.AssumeUniversal, out stamp)
                 ? (DateTimeOffset?)stamp : null;
         }
 
         private static DateTime? LocalTime(XElement node, string key)
         {
-            DateTimeOffset? stamp = Stamp(Field(node, "Local" + key)) ?? Stamp(Field(node, key));
+            DateTimeOffset? stamp = Stamp(Field(node, "Local" + key), true) ?? Stamp(Field(node, key), false);
             return stamp.HasValue ? (DateTime?)stamp.Value.DateTime : null;
         }
 

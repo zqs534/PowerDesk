@@ -292,11 +292,11 @@ namespace PowerDesk.Tests
             {
                 var p = new FakePower(false) { LoseAck = true };
                 Require(p.Apply().Error == ErrorCode.RecoveryRequired, "not interrupted");
-                string manifest = Directory.GetFiles(p.Root, "*.xml").Single();
+                string manifest = Directory.GetFiles(p.Store.Private, "*.xml").Single();
                 File.Move(manifest, manifest + ".lost");
                 var unrelated = new FakePower(true, p.Root);
                 Require(!unrelated.Apply().Success && unrelated.Writes == 0 &&
-                    !Directory.EnumerateFiles(p.Root, "*.xml").Any(), "missing manifest bypass");
+                    !Directory.EnumerateFiles(p.Store.Private, "*.xml").Any(), "missing manifest bypass");
                 File.Move(manifest + ".lost", manifest);
                 p.LoseAck = false;
                 Require(Value(p.Open().Rollback(p.Store.List().Single())).State == SnapshotState.RolledBack, "restore original");

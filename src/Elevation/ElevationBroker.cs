@@ -23,10 +23,18 @@ namespace PowerDesk.Elevation
             "apply-policy", "disable-wake", "rollback-policy", "restore-wake" };
         internal const int Limit = 2 * 1024 * 1024;
         private const int Header = 128;
+        private const int TimeoutMs = 180000;
+        private static readonly TimeSpan TicketLifetime = TimeSpan.FromMilliseconds(TimeoutMs);
+        private static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
         private const string MapPrefix = @"Local\PowerDesk-";
         private const int RecordSize = 17;
         private readonly string directory;
         private readonly Func<Guid, int> launch;
+
+        internal static bool IsTicketValid(long expiryTicks, long nowTicks)
+        {
+            return nowTicks <= expiryTicks && expiryTicks <= nowTicks + TicketLifetime.Ticks + ClockSkew.Ticks;
+        }
 
         // A credential prompt can run the child as another administrator.
         // Do not inherit an ambient DACL or grant access to other user sessions.
@@ -77,7 +85,7 @@ namespace PowerDesk.Elevation
             };
             using (Process child = Process.Start(info))
             {
-                if (child == null || !child.WaitForExit(180000)) return -1;
+                if (child == null || !child.WaitForExit(TimeoutMs)) return -1;
                 return child.ExitCode;
             }
 #endif
@@ -151,7 +159,7 @@ namespace PowerDesk.Elevation
                     view.WriteArray(0, nonce.ToByteArray(), 0, 16);
                     view.Write(16, (byte)action);
                     if (digest != null) view.WriteArray(17, Encoding.ASCII.GetBytes(digest), 0, 64);
-                    view.Write(81, DateTime.UtcNow.AddMinutes(2).Ticks);
+                    view.Write(81, DateTime.UtcNow.Add(TicketLifetime).Ticks);
                     view.Flush();
                     int code;
                     try { code = start(nonce, action); }
@@ -177,6 +185,8 @@ namespace PowerDesk.Elevation
                     return OperationResult<ReportChannel>.Ok(result);
                 }
             }
+            catch (InvalidDataException) { return Failed(ErrorCode.Integrity); }
+            catch (EndOfStreamException) { return Failed(ErrorCode.Integrity); }
             catch (Exception) { return Failed(ErrorCode.Denied); }
         }
 
@@ -238,8 +248,7 @@ namespace PowerDesk.Elevation
                 using (MemoryMappedViewAccessor view = map.CreateViewAccessor(0, Header + Limit))
                 {
                     long expiry = view.ReadInt64(81);
-                    Func<bool> valid = () => Matches(view, 0, nonce, action) && DateTime.UtcNow.Ticks <= expiry &&
-                        expiry <= DateTime.UtcNow.AddMinutes(2).Ticks;
+                    Func<bool> valid = () => Matches(view, 0, nonce, action) && IsTicketValid(expiry, DateTime.UtcNow.Ticks);
                     if (!valid()) return 3;
                     ReportChannel reply = new ReportChannel();
                     ChangeStore store = ChangeStore.Elevated();

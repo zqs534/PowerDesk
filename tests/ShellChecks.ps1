@@ -506,6 +506,65 @@ try {
         -not $window.FindName('Events').Items[0].Text) { throw 'No fallback for unavailable events or S3' }
     $window.FindName('Overview').IsChecked = $true
     Write-Host '[PASS] Long device and driver ellipsis with full tooltip, S3 and unavailable event log states'
+    # BUG-01: Dry-Run review surfaces portable/user-writable location notice outside Program Files
+    $window.FindName('Policy').IsChecked = $true
+    Set-Capability 'ActivePlan' $plan
+    Set-Capability 'SupportsModernStandby' $true
+    Set-ShellField 'history' $records
+    Set-ShellField 'inspection' $fixture
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($window.FindName('Review').Visibility -ne 'Visible' -or
+        !$window.FindName('ReviewDetail').Text.Contains('Program Files')) {
+        throw 'Dry-Run preview did not show portable directory trust notice'
+    }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Write-Host '[PASS] BUG-01: Dry-Run preview surfaces portable/user-writable directory trust notice'
+    # BUG-08: Interrupted device snapshot while device is still Armed exposes recovery directly on Wake page
+    $window.FindName('Wake').IsChecked = $true
+    $armedKey = $inventory.GetType().GetMethod('Key',$static).Invoke($null,[object[]]@($names[1]))
+    Set-ModelField $inventory 'Armed' $names
+    $interruptedState = [Enum]::Parse($assembly.GetType('PowerDesk.Core.SnapshotState'),'RecoveryRequired')
+    $wakeDiff2 = New-Model 'Core.PowerDiff' @($planId,$null,[uint32]1,$armedKey)
+    $interruptedHistory = [Array]::CreateInstance($recordType,1)
+    $interruptedHistory[0] = New-Model 'Core.ChangeRecord' @([guid]'52345678-1234-4123-8123-0123456789ab',
+        [DateTimeOffset]::Parse('2026-04-30T08:00:00Z').UtcDateTime,$wakeDiff2,('D'*64),$interruptedState)
+    Set-ShellField 'history' $interruptedHistory
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $devices.SelectedIndex = 1
+    if ($disable.IsEnabled -or !$enable.IsEnabled) { throw 'Interrupted armed device recovery unreachable on Wake page' }
+    $enable.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if (!$window.FindName('ReviewDetail').Text.Contains('52345678-1234-4123-8123-0123456789ab')) {
+        throw 'Wake page did not open recovery preview for interrupted armed device'
+    }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Set-ShellField 'history' $records
+    Write-Host '[PASS] BUG-08: interrupted armed device exposes direct recovery preview on Wake page'
+    # BUG-09: concurrent RefreshProbeAsync queues a follow-up probe instead of silently dropping manual refresh
+    $oldSync = [Threading.SynchronizationContext]::Current
+    $qPump = [Windows.Threading.DispatcherFrame]::new()
+    $qTimer = [Windows.Threading.DispatcherTimer]::new()
+    $qTimer.Interval = [TimeSpan]::FromMilliseconds(20)
+    $qWatch = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+        $refreshProbe = $type.GetMethod('RefreshProbeAsync',$flags)
+        $first = $refreshProbe.Invoke($shell,$null)
+        $second = $refreshProbe.Invoke($shell,$null)
+        $queued = $type.GetField('refreshQueued',$flags).GetValue($shell)
+        $qTimer.add_Tick({ if ($first.IsCompleted -or $qWatch.Elapsed.TotalSeconds -gt 10) { $qPump.Continue = $false } })
+        $qTimer.Start()
+        [Windows.Threading.Dispatcher]::PushFrame($qPump)
+        if (!$first.IsCompleted -or $first.IsFaulted -or !$second.IsCompleted -or !$queued -or
+            $type.GetField('refreshQueued',$flags).GetValue($shell)) {
+            throw 'Queued refresh probe did not run follow-up detection cleanly'
+        }
+    } finally {
+        $qTimer.Stop()
+        [Threading.SynchronizationContext]::SetSynchronizationContext($oldSync)
+    }
+    Write-Host '[PASS] BUG-09: concurrent manual refresh queues and executes follow-up probe cleanly'
+    $window.FindName('Overview').IsChecked = $true
     if ($Live) {
         $liveMachine = $initialMachine.GetType().GetMethod('Detect').Invoke($null,[object[]]@($probe))
         $type.GetMethod('ApplyMachine',$flags).Invoke($shell,[object[]]@($liveMachine))

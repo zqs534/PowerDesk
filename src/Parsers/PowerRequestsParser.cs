@@ -70,6 +70,23 @@ namespace PowerDesk.Parsers
             }
         }
 
+        private static RequestOwner ParseOwnerKind(string token)
+        {
+            switch (token.ToUpperInvariant())
+            {
+                case "PROCESS": case "进程": return RequestOwner.Process;
+                case "DRIVER": case "驱动程序": case "驱动": return RequestOwner.Driver;
+                case "SERVICE": case "服务": return RequestOwner.Service;
+                default: return RequestOwner.Unknown;
+            }
+        }
+
+        private static bool StartsWithKnownOwner(string text)
+        {
+            Match m = Regex.Match(text, @"^[\[【]([^\]】]+)[\]】]");
+            return m.Success && ParseOwnerKind(m.Groups[1].Value) != RequestOwner.Unknown;
+        }
+
         public OperationResult<ReadOnlyCollection<PowerRequest>> Parse(TextReader output)
         {
             List<PowerRequest> result = new List<PowerRequest>();
@@ -82,7 +99,11 @@ namespace PowerDesk.Parsers
                 foreach (string line in PowerConfigText.Lines(output))
                 {
                     int colon = line.IndexOfAny(new[] { ':', '：' });
-                    RequestKind header = colon < 0 ? RequestKind.Unknown : Kind(line.Substring(0, colon));
+                    RequestKind candidateHeader = colon < 0 ? RequestKind.Unknown : Kind(line.Substring(0, colon));
+                    string afterColon = colon < 0 ? "" : line.Substring(colon + 1).Trim();
+                    bool isHeader = candidateHeader != RequestKind.Unknown &&
+                        (afterColon.Length == 0 || Empty(afterColon) || StartsWithKnownOwner(afterColon) || last == null);
+                    RequestKind header = isHeader ? candidateHeader : RequestKind.Unknown;
                     string text = line;
                     if (header != RequestKind.Unknown)
                     {
@@ -90,11 +111,13 @@ namespace PowerDesk.Parsers
                         kind = header;
                         last = null;
                         filled = false;
-                        text = line.Substring(colon + 1).Trim();
+                        text = afterColon;
                         if (text.Length == 0) continue;
                     }
-                    if (kind == RequestKind.Unknown || Failure(text) || (filled && last == null) ||
-                        (header == RequestKind.Unknown && Regex.IsMatch(text, @"^[\p{L}_ ]+[:：]$")))
+                    bool unknownHeading = header == RequestKind.Unknown &&
+                        (Regex.IsMatch(text, @"^[A-Z_]+[:：]$") ||
+                         (last == null && Regex.IsMatch(text, @"^[\p{L}_ ]+[:：]$")));
+                    if (kind == RequestKind.Unknown || Failure(text) || (filled && last == null) || unknownHeading)
                         throw new InvalidDataException();
                     if (Empty(text))
                     {
@@ -104,19 +127,19 @@ namespace PowerDesk.Parsers
                         continue;
                     }
                     Match m = Regex.Match(text, @"^[\[【]([^\]】]+)[\]】]\s*(.*)$");
-                    if (m.Success && string.IsNullOrWhiteSpace(m.Groups[2].Value)) throw new InvalidDataException();
-                    if (!m.Success && last != null && Kind(text) != RequestKind.LegacyKernelCaller)
+                    RequestOwner ownerKind = m.Success ? ParseOwnerKind(m.Groups[1].Value) : RequestOwner.Unknown;
+                    if (m.Success && ownerKind != RequestOwner.Unknown && string.IsNullOrWhiteSpace(m.Groups[2].Value))
+                        throw new InvalidDataException();
+                    if (ownerKind == RequestOwner.Unknown && last != null && Kind(text) != RequestKind.LegacyKernelCaller)
                     {
                         if (last.Reason == null) last.Reason = text;
                         continue;
                     }
-                    string token = m.Groups[1].Value.ToUpperInvariant();
+                    if (m.Success && string.IsNullOrWhiteSpace(m.Groups[2].Value)) throw new InvalidDataException();
                     last = new PowerRequest
                     {
                         Kind = kind, Owner = m.Success ? m.Groups[2].Value : text,
-                        OwnerKind = token == "PROCESS" || token == "进程" ? RequestOwner.Process :
-                            token == "DRIVER" || token == "驱动程序" || token == "驱动" ? RequestOwner.Driver :
-                            token == "SERVICE" || token == "服务" ? RequestOwner.Service : RequestOwner.Unknown
+                        OwnerKind = ownerKind
                     };
                     if (result.Count >= 4096) throw new InvalidDataException();
                     result.Add(last);
@@ -174,7 +197,7 @@ namespace PowerDesk.Parsers
                 string[] rows = PowerConfigText.Lines(output, true).Take(4097).ToArray();
                 if (rows.Length == 1 && Empty(rows[0])) return OperationResult<string[]>.Ok(new string[0]);
                 if (rows.Length == 0 || rows.Length > 4096 ||
-                    rows.Any(s => Empty(s) || s.Length > 512 || s.Any(char.IsControl) || Failure(s)))
+                    rows.Any(s => Empty(s) || s.Length > 512 || Failure(s)))
                     return Invalid<string[]>();
                 // Preserve duplicates. A name with more than one match must not be writable.
                 return OperationResult<string[]>.Ok(rows);

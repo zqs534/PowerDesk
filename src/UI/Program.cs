@@ -30,14 +30,17 @@ namespace PowerDesk.UI
 
         private static bool Confirm(ChangeRecord item, string name, bool restore)
         {
-            if (item.Diff.Device && (string.IsNullOrEmpty(name) || Redactor.Label(name) != name)) return false;
-            return MessageBox.Show(Redactor.SafeText((restore ? "确认恢复此快照？" : "确认执行以下更改？") +
-                "\n\n" + item.Diff.Describe(Redactor.Label(name), restore) + "\n计划  " + item.Diff.Plan +
+            string safeName = item.Diff.Device ? Redactor.HardwareLabel(name) : null;
+            if (item.Diff.Device && (string.IsNullOrEmpty(name) || safeName != name)) return false;
+            string locationNote = ChangeStore.RunningFromProtectedLocation() ? "" :
+                "\n注意：当前正从便携或用户可写目录运行。如需管理员目录保护，请使用安装版部署至 Program Files。";
+            return MessageBox.Show((restore ? "确认恢复此快照？" : "确认执行以下更改？") +
+                "\n\n" + item.Diff.Describe(safeName ?? "未知", restore) + "\n计划  " + item.Diff.Plan +
                 "\n差异指纹  " + (restore ? item.Fingerprint : item.Diff.Fingerprint).Substring(0, 20) +
-                "\n快照  " + item.Id + "\n备份 SHA-256  " + item.BackupHash +
+                "\n快照  " + item.Id + "\n备份 SHA-256  " + item.BackupHash + locationNote +
                 "\n\n" + (item.Interrupted ? (item.Diff.Device ? "若已恢复原值，仅核对并完成恢复记录。" :
                     "已是原值时不会重写设置。若上次恢复中断，将重新激活当前计划。") :
-                    "请与普通窗口的差异逐项核对。任何不一致都应取消。")),
+                    "请与普通窗口的差异逐项核对。任何不一致都应取消。"),
                 "PowerDesk · 管理员复核", MessageBoxButton.YesNo, MessageBoxImage.Warning,
                 MessageBoxResult.No) == MessageBoxResult.Yes;
         }
@@ -55,7 +58,7 @@ namespace PowerDesk.UI
         private BatteryReport report;
         private DateTime? collected;
         private string error;
-        private bool reading, collecting, closed, attempted, probing, stopped;
+        private bool reading, collecting, closed, attempted, probing, stopped, refreshQueued;
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private int generation;
 
@@ -102,14 +105,7 @@ namespace PowerDesk.UI
             {
                 // Switching tabs should not wait for a native plan query.
                 Render();
-                if (probing) return;
-                probing = true;
-                try
-                {
-                    MachineCapabilities next = await Task.Run(() => MachineCapabilities.Detect(probe));
-                    if (!closed) ApplyMachine(next);
-                }
-                finally { probing = false; TryShutdown(); }
+                await RefreshProbeAsync();
             }
             else
             {
@@ -118,6 +114,23 @@ namespace PowerDesk.UI
                 Render();
                 Controls();
             }
+        }
+
+        internal async Task RefreshProbeAsync()
+        {
+            if (closed) return;
+            if (probing) { refreshQueued = true; return; }
+            probing = true;
+            try
+            {
+                do
+                {
+                    refreshQueued = false;
+                    MachineCapabilities next = await Task.Run(() => MachineCapabilities.Detect(probe));
+                    if (!closed) ApplyMachine(next);
+                } while (!closed && refreshQueued);
+            }
+            finally { probing = false; TryShutdown(); }
         }
 
         private void ApplyMachine(MachineCapabilities next)
@@ -249,7 +262,8 @@ namespace PowerDesk.UI
             int index = Find<ComboBox>("Packs").SelectedIndex;
             BatteryInfo pack = index < 0 || index >= packs.Length ? new BatteryInfo() : packs[index];
             bool absent = machine.HasBattery == false;
-            string identity = Redactor.SafeText((pack.Name ?? "电池名称未知") + "  ·  " + (pack.Manufacturer ?? "厂商未知"));
+            string identity = (pack.Name == null ? "电池名称未知" : Redactor.SafeText(pack.Name)) +
+                "  ·  " + (pack.Manufacturer == null ? "厂商未知" : Redactor.SafeText(pack.Manufacturer));
             Set("Battery", absent ? "未检测到系统电池" : identity);
             int? percent = packs.Length > 1 ? pack.Percent : machine.Battery.Percent ?? pack.Percent;
             Set("Highlight", absent ? "无电池" : percent.HasValue ? percent + "%" : "未知");

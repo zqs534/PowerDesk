@@ -104,7 +104,8 @@ namespace PowerDesk.Tests
             }
             catch (Exception ex)
             {
-                Log("[FAIL] {0} | {1}", title, ex.GetType().Name);
+                string detail = string.IsNullOrWhiteSpace(ex.Message) ? "" : " | " + Redactor.SafeText(ex.Message);
+                Log("[FAIL] {0} | {1}{2}", title, ex.GetType().Name, detail);
             }
         }
 

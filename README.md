@@ -14,7 +14,7 @@ The screenshot uses synthetic sessions. In the selected two hours, the sample la
 
 Use Windows 10 or 11 with .NET Framework 4.8 or later. The desktop UI is in Simplified Chinese. The command parsers support English and Chinese Windows output. PowerDesk needs no third-party runtime, background service or package restore.
 
-Both executables are unsigned. Verify the source and compare your download with `SHA256SUMS.txt` before running it or approving elevation. The portable EXE includes the WPF layout and MIT license. For a per-user install, close PowerDesk and double-click the installer.
+Both executables are unsigned. Verify the source and compare your download with `SHA256SUMS.txt` before running it or approving elevation. The portable EXE includes the WPF layout and MIT license. To install into the administrator-protected `%ProgramFiles%\PowerDesk` directory, close PowerDesk and run the installer.
 
 From the source folder, open a standard PowerShell session and run the following commands.
 
@@ -45,6 +45,8 @@ Live battery readings refresh every five seconds. A zero cycle count or unsuppor
 ## What needs approval
 
 Normal startup, battery history, plan inspection, wake devices and the event list run with your existing permissions. The sleep and wake pages request UAC only when you choose to collect [SleepStudy](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/modern-standby-sleepstudy) or [power requests](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options).
+
+**Install vs. portable trust boundary**: The installer deploys `PowerDesk.exe` under `%ProgramFiles%\PowerDesk` (`PrivilegesRequired=admin`), where Administrator ACLs prevent standard-user processes from replacing the executable or placing a `PowerDesk.exe.config` file next to it. Portable mode remains supported from any folder, but if you approve UAC from a standard-user-writable directory, same-user processes can modify files in that folder; PowerDesk surfaces a notice in both the Dry-Run panel and the elevated confirmation dialog when running outside an administrator-protected directory.
 
 For a change, review the [exact difference](docs/images/review.png), lock it and approve UAC. The elevated window checks the active plan, target and live original value independently. Compare the scope, old value, new value and fingerprint again. **Cancel if anything differs.** Neither an editable preview nor a result file can authorize a write.
 
@@ -80,6 +82,6 @@ flowchart TD
 
 The script uses the system .NET Framework C# 5 compiler with warnings as errors. It runs simulated changes, parser fixtures and offscreen WPF checks without UAC. The self-test executable excludes the real writer. Use `.\dist\PowerDesk.SelfTest.exe --inspect` and `--probe` separately for read-only hardware checks.
 
-Local and [hosted Windows checks](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) passed **125/125** tests. The local build of `PowerDesk.exe` is **197,120 bytes**. Four views and the confirmation panel were rendered at two sizes and 100%, 125% and 150% DPI. Live UAC, real changes, rollback and installer behavior still need manual verification.
+Local and [hosted Windows checks](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml) passed **137/137** tests. The local build of `PowerDesk.exe` is **203,264 bytes**. Four views and the confirmation panel were rendered at two sizes and 100%, 125% and 150% DPI. Live UAC, real changes, rollback and installer behavior still need manual verification.
 
 [Changelog](CHANGELOG.md) · [Engineering constraints](AGENTS.md) · [Release and WinGet checklist](docs/RELEASE_CHECKLIST.md)

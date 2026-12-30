@@ -59,7 +59,10 @@ namespace PowerDesk.Elevation
         private static DateTimeOffset? ReadStamp(BinaryReader r)
         {
             long ticks = r.ReadInt64();
-            return ticks == -1 ? null : (DateTimeOffset?)new DateTimeOffset(ticks, TimeSpan.Zero).ToLocalTime();
+            if (ticks == -1) return null;
+            long margin = TimeSpan.FromDays(1).Ticks;
+            if (ticks < margin || ticks > DateTimeOffset.MaxValue.Ticks - margin) throw new InvalidDataException();
+            return new DateTimeOffset(ticks, TimeSpan.Zero).ToLocalTime();
         }
         private static double? Percent(BinaryReader r)
         {

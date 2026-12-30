@@ -34,6 +34,52 @@ namespace PowerDesk.Safety
         private static readonly SecurityIdentifier Administrators = Sid(WellKnownSidType.BuiltinAdministratorsSid);
         private static readonly SecurityIdentifier SystemAccount = Sid(WellKnownSidType.LocalSystemSid);
         private static readonly SecurityIdentifier Users = Sid(WellKnownSidType.BuiltinUsersSid);
+        private static readonly SecurityIdentifier CreatorOwner = Sid(WellKnownSidType.CreatorOwnerSid);
+        private static readonly SecurityIdentifier TrustedInstaller =
+            new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+
+        internal bool MirrorDegraded { get; private set; }
+
+        internal static bool IsProtectedLocation(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory)) return false;
+            try
+            {
+                string full = Path.GetFullPath(directory);
+                if (!Path.IsPathRooted(full) || !Directory.Exists(full)) return false;
+                string rootPath = Path.GetPathRoot(full);
+                for (string cursor = full; !string.IsNullOrEmpty(cursor) &&
+                    !string.Equals(cursor, rootPath, StringComparison.OrdinalIgnoreCase);
+                    cursor = Path.GetDirectoryName(cursor))
+                {
+                    if ((File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0) return false;
+                }
+                DirectorySecurity acl = Directory.GetAccessControl(full);
+                IdentityReference owner = acl.GetOwner(typeof(SecurityIdentifier));
+                if (!owner.Equals(Administrators) && !owner.Equals(SystemAccount) && !owner.Equals(TrustedInstaller))
+                    return false;
+                foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                {
+                    if (rule.AccessControlType != AccessControlType.Allow) continue;
+                    if (rule.IdentityReference.Equals(Administrators) || rule.IdentityReference.Equals(SystemAccount) ||
+                        rule.IdentityReference.Equals(TrustedInstaller)) continue;
+                    if (rule.IdentityReference.Equals(CreatorOwner) &&
+                        (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                    // NTFS inherit-only ACEs on Program Files may encode GENERIC_READ | GENERIC_EXECUTE (0xA0000000).
+                    const uint allowedRead = (uint)(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize) | 0xA0000000u;
+                    if (((uint)rule.FileSystemRights & ~allowedRead) != 0)
+                        return false;
+                }
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        internal static bool RunningFromProtectedLocation()
+        {
+            System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly();
+            return entry != null && IsProtectedLocation(Path.GetDirectoryName(entry.Location));
+        }
 
         private static void CheckAcl(string path, bool directory, bool allowRead)
         {
@@ -99,7 +145,7 @@ namespace PowerDesk.Safety
             ChangeStore store = new ChangeStore(SystemRoot(), true);
             if (!Directory.Exists(store.root)) return new ChangeRecord[0];
             CheckAcl(store.root, true, true);
-            return store.List();
+            return store.ListPublic();
         }
 
 #if SELFTEST
@@ -148,7 +194,8 @@ namespace PowerDesk.Safety
         }
 
         internal string Backup(Guid id) { return Path.Combine(Private, id.ToString("N") + ".pow"); }
-        private string Record(Guid id) { return Path.Combine(root, id.ToString("N") + ".xml"); }
+        private string Record(Guid id) { return Path.Combine(Private, id.ToString("N") + ".xml"); }
+        private string PublicRecord(Guid id) { return Path.Combine(root, id.ToString("N") + ".xml"); }
 
         // A separate, create-only chain in the administrator-only directory
         // survives a missing catalog entry or a replay of an older XML file.
@@ -276,17 +323,32 @@ namespace PowerDesk.Safety
             return x.ToString(SaveOptions.DisableFormatting);
         }
 
-        internal ChangeRecord Load(Guid id)
+        private static string ReadTextWithRetry(string path)
         {
-            string path = Record(id);
-            if (trusted) CheckAcl(path, false, true);
-            string text;
-            using (FileStream file = File.OpenRead(path))
-            using (StreamReader reader = new StreamReader(file, new UTF8Encoding(false, true), false))
+            for (int attempt = 0; ; ++attempt)
             {
-                if (file.Length > 4096) throw new InvalidDataException();
-                text = reader.ReadToEnd();
+                try
+                {
+                    using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete))
+                    using (StreamReader reader = new StreamReader(file, new UTF8Encoding(false, true), false))
+                    {
+                        if (file.Length > 4096) throw new InvalidDataException();
+                        return reader.ReadToEnd();
+                    }
+                }
+                catch (IOException)
+                {
+                    if (attempt >= 3 || !File.Exists(path)) throw;
+                    System.Threading.Thread.Sleep(25 * (attempt + 1));
+                }
             }
+        }
+
+        private ChangeRecord LoadFile(Guid id, string path, bool allowRead)
+        {
+            if (trusted) CheckAcl(path, false, allowRead);
+            string text = ReadTextWithRetry(path);
             XElement x;
             using (XmlReader reader = XmlReader.Create(new StringReader(text),
                 new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
@@ -302,32 +364,70 @@ namespace PowerDesk.Safety
             return result;
         }
 
+        internal ChangeRecord Load(Guid id)
+        {
+            return LoadFile(id, Record(id), false);
+        }
+
         internal ChangeRecord[] List()
         {
-            return Directory.GetFiles(root, "*.xml").Select(p => Load(Guid.ParseExact(Path.GetFileNameWithoutExtension(p), "N")))
+            return Directory.GetFiles(Private, "*.xml")
+                .Select(p => LoadFile(Guid.ParseExact(Path.GetFileNameWithoutExtension(p), "N"), p, false))
                 .OrderByDescending(r => r.Created).ToArray();
         }
 
-        internal ChangeRecord Save(ChangeRecord item)
+        internal ChangeRecord[] ListPublic()
         {
-            string destination = Record(item.Id);
+            return Directory.GetFiles(root, "*.xml")
+                .Select(p => LoadFile(Guid.ParseExact(Path.GetFileNameWithoutExtension(p), "N"), p, true))
+                .OrderByDescending(r => r.Created).ToArray();
+        }
+
+        private void WriteAtomically(string destination, byte[] bytes, bool allowRead, bool createOnly)
+        {
             string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            byte[] bytes = Encoding.UTF8.GetBytes(Serialize(item));
             try
             {
-                using (FileStream file = trusted ? CreateProtected(temp, true) :
+                using (FileStream file = trusted ? CreateProtected(temp, allowRead) :
                     new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     file.Write(bytes, 0, bytes.Length);
                     file.Flush(true);
                 }
-                if (item.State == SnapshotState.Created) File.Move(temp, destination);
-                else File.Replace(temp, destination, null);
-                ChangeRecord saved = Load(item.Id);
-                if (saved.State != item.State || saved.Fingerprint != item.Fingerprint) throw new InvalidDataException();
-                return saved;
+                for (int attempt = 0; ; ++attempt)
+                {
+                    try
+                    {
+                        if (createOnly || !File.Exists(destination)) File.Move(temp, destination);
+                        else File.Replace(temp, destination, null);
+                        return;
+                    }
+                    catch (IOException)
+                    {
+                        if (attempt >= 3) throw;
+                        System.Threading.Thread.Sleep(25 * (attempt + 1));
+                    }
+                }
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
+        internal ChangeRecord Save(ChangeRecord item)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(Serialize(item));
+            // Authoritative journal lives strictly inside the administrator-only Private directory.
+            WriteAtomically(Record(item.Id), bytes, false, item.State == SnapshotState.Created);
+            ChangeRecord saved = Load(item.Id);
+            if (saved.State != item.State || saved.Fingerprint != item.Fingerprint) throw new InvalidDataException();
+            // Best-effort read-only mirror for unprivileged UI; reader locks never abort authority.
+            try
+            {
+                WriteAtomically(PublicRecord(item.Id), bytes, true, false);
+                MirrorDegraded = false;
+            }
+            catch (IOException) { MirrorDegraded = true; }
+            catch (UnauthorizedAccessException) { MirrorDegraded = true; }
+            return saved;
         }
     }
 }

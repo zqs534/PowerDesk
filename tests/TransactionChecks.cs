@@ -246,7 +246,7 @@ namespace PowerDesk.Tests
                 ChangeRecord applied = Value(p.Apply());
                 File.AppendAllText(p.Store.Backup(applied.Id), "tamper");
                 Require(!p.Open().Rollback(applied).Success && p.Writes == 1, "modified backup");
-                File.WriteAllText(Directory.GetFiles(p.Root, "*.xml").Single(), "<snapshot/>");
+                File.WriteAllText(Directory.GetFiles(p.Store.Private, "*.xml").Single(), "<snapshot/>");
                 Require(!p.Open().Rollback(applied).Success && !p.Apply().Success && p.Writes == 1, "modified catalog");
             });
             Check("2C: false success, fresh manager and interrupted no-write recovery", delegate
@@ -254,6 +254,44 @@ namespace PowerDesk.Tests
                 FakePower p = new FakePower(false) { Ignore = true };
                 Require(p.Apply().Error == ErrorCode.RecoveryRequired, "no readback");
                 Require(Value(p.Open().Rollback(p.Store.List().Single())).State == SnapshotState.RolledBack && p.Writes == 1, "rewrite");
+            });
+            Check("2C: FileShare.Read lock on public mirror never aborts authoritative Apply/Rollback", delegate
+            {
+                FakePower p = new FakePower(false);
+                FileStream applyLock = null;
+                ChangeRecord applied;
+                try
+                {
+                    SnapshotManager lockedApply = new SnapshotManager(p.Store, p, (record, name, rollback) =>
+                    {
+                        string mirror = Path.Combine(p.Root, record.Id.ToString("N") + ".xml");
+                        applyLock = new FileStream(mirror, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        return true;
+                    });
+                    applied = Value(lockedApply.Run(Guid.NewGuid(), p.Diff.Fingerprint, false, false));
+                    Require(applied.State == SnapshotState.Applied && p.Current == p.Diff.After &&
+                        p.Store.MirrorDegraded && p.Store.Load(applied.Id).State == SnapshotState.Applied, "public lock broke apply");
+                }
+                finally { if (applyLock != null) applyLock.Dispose(); }
+                string publicXml = Path.Combine(p.Root, applied.Id.ToString("N") + ".xml");
+                Require(File.Exists(publicXml), "public mirror missing");
+                using (FileStream hold = new FileStream(publicXml, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    ChangeRecord rolled = Value(p.Open().Rollback(applied));
+                    Require(rolled.State == SnapshotState.RolledBack && p.Current == p.Diff.Before &&
+                        p.Store.MirrorDegraded && p.Store.Load(applied.Id).State == SnapshotState.RolledBack, "public lock broke rollback");
+                }
+                // After lock release, subsequent Apply + mirror sync recovers cleanly.
+                ChangeRecord second = Value(p.Apply());
+                Require(second.State == SnapshotState.Applied && !p.Store.MirrorDegraded, "mirror did not recover");
+            });
+            Check("2C: protected install directory check and duplicate plan detection", delegate
+            {
+                Require(!ChangeStore.IsProtectedLocation(Folder()), "user temp folder treated as protected");
+                Require(ChangeStore.IsProtectedLocation(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)),
+                    "Program Files not recognized as protected");
+                Require(PowerInspection.HasDuplicatePlans(new[] { new PowerPlan(Original, "A"), new PowerPlan(Original, "A") }) &&
+                    !PowerInspection.HasDuplicatePlans(new[] { new PowerPlan(Original, "A"), new PowerPlan(Other, "B") }), "duplicate plans");
             });
         }
     }

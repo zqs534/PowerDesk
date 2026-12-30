@@ -15,12 +15,13 @@ $appVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $project 'di
 $tag = 'v' + $appVersion.ToString(3)
 & $package -Tag $tag -CheckOnly
 $installer = Get-Content -LiteralPath (Join-Path $project 'installer\PowerDesk.iss') -Raw -Encoding UTF8
-if ($installer -notmatch '(?m)^PrivilegesRequired=lowest\r?$' -or
+if ($installer -notmatch '(?m)^PrivilegesRequired=admin\r?$' -or
+    $installer -notmatch '(?m)^DefaultDirName=\{autopf\}\\PowerDesk\r?$' -or
     $installer -match '(?im)^\s*(PrivilegesRequiredOverridesAllowed|\[(?:Run|UninstallRun|UninstallDelete|InstallDelete|Registry)\])' -or
     $installer -match 'SelfTest|\.pow|\*\.exe' -or [regex]::Matches($installer, '(?im)^Source:').Count -ne 2) {
     throw 'Unexpected installer scope or payload.'
 }
-Write-Host '[PASS] M4: asInvoker manifest, release versions and per-user installer scope'
+Write-Host '[PASS] M4: asInvoker manifest, release versions and admin-protected Program Files installer scope'
 foreach ($candidate in 'v65535.0.1', 'v0.1', '0.1.0', 'V0.1.0', 'v00.1.0', 'v0.1.0-rc', ($tag + [char]10), ($tag + '/..'), ($tag + ' & whoami')) {
     $rejected = $false
     try { & $package -Tag $candidate -CheckOnly } catch {
@@ -62,14 +63,14 @@ $auditChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2B:' }).Cou
 $transactionChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2C:' }).Count
 $hardeningChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M2:' }).Count
 $stressChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M6:' }).Count
-$expectedUi = 12
+$expectedUi = 15
 $total = 4 + $expectedUi + $checks
 $passed += 3 + [int]$workflowOk + $uiPassed
 if ($uiExit -ne 0 -or $uiPassed -ne $expectedUi) { Write-Host '[FAIL] Offscreen WPF checks incomplete' }
 Write-Host ("FixtureChecks: {0}/{1} passed" -f $passed, $total)
 if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or
-    $checks - $batteryChecks - $auditChecks - $transactionChecks - $hardeningChecks - $stressChecks -lt 23 -or
+    $checks - $batteryChecks - $auditChecks - $transactionChecks - $hardeningChecks - $stressChecks -lt 25 -or
     $hardeningChecks -lt 14 -or $stressChecks -lt 33 -or
-    $batteryChecks -lt 9 -or $auditChecks -lt 15 -or $transactionChecks -lt 15 -or $passed -ne $total) {
+    $batteryChecks -lt 10 -or $auditChecks -lt 19 -or $transactionChecks -lt 17 -or $passed -ne $total) {
     throw 'Fixture checks failed.'
 }

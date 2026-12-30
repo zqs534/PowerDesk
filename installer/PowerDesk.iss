@@ -14,8 +14,8 @@ VersionInfoVersion={#AppVersion}.0
 VersionInfoProductName=PowerDesk
 VersionInfoDescription=PowerDesk Setup
 MinVersion=10.0
-PrivilegesRequired=lowest
-DefaultDirName={localappdata}\Programs\PowerDesk
+PrivilegesRequired=admin
+DefaultDirName={autopf}\PowerDesk
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 UsePreviousAppDir=yes
@@ -35,7 +35,7 @@ Source: "{#Binary}"; DestDir: "{app}"
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\PowerDesk"; Filename: "{app}\PowerDesk.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\PowerDesk"; Filename: "{app}\PowerDesk.exe"; WorkingDir: "{app}"
 
 [Code]
 function InitializeSetup(): Boolean;

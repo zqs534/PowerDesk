@@ -129,7 +129,7 @@ namespace PowerDesk.UI
             {
                 uint state;
                 string name = inspection.Devices.Resolve(diff.DeviceKey, out state);
-                if (name == null || Redactor.Label(name) != name) return "设备无法唯一确认，请检查连接后刷新。";
+                if (name == null || Redactor.HardwareLabel(name) != name) return "设备无法唯一确认，请检查连接后刷新。";
                 current = state;
             }
             else current = inspection.Indices(inspection.Active, diff.Preset.Setting)[diff.Preset.Ac ? 0 : 1];
@@ -201,17 +201,19 @@ namespace PowerDesk.UI
             try
             {
                 string name = DeviceName(diff);
-                if (diff.Device && (name == null || Redactor.Label(name) != name)) throw new InvalidOperationException();
+                if (diff.Device && (name == null || Redactor.HardwareLabel(name) != name)) throw new InvalidOperationException();
                 review = new ReviewTicket(diff, restore);
                 Set("ReviewTitle", restore == null ? "Dry-Run · 确认差异" : "Dry-Run · 恢复快照");
-                Set("Diff", Redactor.SafeText(diff.Describe(name, restore != null)));
+                Set("Diff", diff.Describe(name, restore != null));
+                string trustNote = ChangeStore.RunningFromProtectedLocation() ? "" :
+                    "\n运行位置  便携/用户可写目录（如需管理员 ACL 目录保护，请使用安装版部署至 Program Files）";
                 Set("ReviewDetail", "计划  " + diff.Plan + "\n" +
                     (diff.Device ? "影响此设备在所有电源计划下的唤醒权限。请保留其他唤醒方式。" :
                     "子组  " + diff.Preset.Setting.Group + "\n设置  " + diff.Preset.Setting.Setting) +
                     "\n" + (restore == null ? "仅在管理员复核通过后写入。写前保存 .pow 和原值。" :
                     "快照  " + restore.Id + (restore.Interrupted ? (diff.Device ? "\n已是原值时只验证恢复状态。" :
                     "\n若上次恢复中断，可能需要重新激活当前计划。") : "")) +
-                    "\n差异指纹  " + review.Digest.Substring(0, 20));
+                    "\n差异指纹  " + review.Digest.Substring(0, 20) + trustNote);
                 Find<Border>("Review").Visibility = Visibility.Visible;
                 notice = "尚未写入 · 请核对变更对象、供电范围和原值";
                 ShowPage();
@@ -423,7 +425,7 @@ namespace PowerDesk.UI
                     Find<TextBlock>("Label" + i).ToolTip = key.Name + " · 接通电源";
                 }
             }
-            string line = Redactor.SafeText(notice ?? (inspecting ? "正在读取系统记录…" : status));
+            string line = notice ?? (inspecting ? "正在读取系统记录…" : status);
             Set("Battery", line);
             Find<TextBlock>("Battery").ToolTip = line;
             Set("Updated", inspected.HasValue ? inspected.Value.ToString("HH:mm:ss") + " 读取" : "尚未刷新");
@@ -431,7 +433,7 @@ namespace PowerDesk.UI
 
         private void AddRow(string list, string text, bool warn = false)
         {
-            string label = Redactor.SafeText(text);
+            string label = text;
             Rows(list).Items.Add(new TextBlock
             {
                 Text = label, ToolTip = label, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -443,7 +445,7 @@ namespace PowerDesk.UI
         // The last flexible column can ellipsize, with the entire sanitized row on hover.
         private void AddCells(string list, bool warn, int[] columns, params string[] values)
         {
-            string line = Redactor.SafeText(string.Join("   ·   ", values));
+            string line = string.Join("   ·   ", values);
             Grid row = new Grid { ToolTip = line, Background = Brushes.Transparent };
             System.Windows.Automation.AutomationProperties.SetName(row, line);
             for (int i = 0; i < values.Length; i++)
@@ -452,7 +454,7 @@ namespace PowerDesk.UI
                     new GridLength(1, GridUnitType.Star) : new GridLength(columns[i]) });
                 TextBlock cell = new TextBlock
                 {
-                    Text = Redactor.SafeText(values[i]), VerticalAlignment = VerticalAlignment.Center,
+                    Text = values[i], VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 3, 0),
                     Foreground = (Brush)Window.FindResource(warn ? "Warning" : i == 0 ? "Success" : "Muted"),
                     FontWeight = i == 0 || warn ? FontWeights.SemiBold : FontWeights.Normal
@@ -531,20 +533,35 @@ namespace PowerDesk.UI
             if (inspection != null && inspection.Devices.Armed != null)
             {
                 var allowed = inspection.Options(true).ToDictionary(d => d.DeviceKey, StringComparer.Ordinal);
+                var pendingDevices = history == null ? new Dictionary<string, ChangeRecord>(StringComparer.Ordinal) :
+                    history.Where(h => h.Diff.Device && h.Interrupted)
+                        .GroupBy(h => h.Diff.DeviceKey, StringComparer.Ordinal)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
                 foreach (string name in inspection.Devices.Armed)
                 {
+                    string key = DeviceInventory.Key(name);
                     PowerDiff diff;
-                    allowed.TryGetValue(DeviceInventory.Key(name), out diff);
-                    string label = Redactor.Label(name);
-                    if (label != name) diff = null;
-                    AddCells("Devices", false, new[] { 76, 0 }, diff == null ? "仅查看" : "已启用", label);
-                    devices.Add(diff); disabled.Add(null);
+                    allowed.TryGetValue(key, out diff);
+                    ChangeRecord interrupted;
+                    pendingDevices.TryGetValue(key, out interrupted);
+                    string label = Redactor.HardwareLabel(name);
+                    if (label != name) { diff = null; interrupted = null; }
+                    if (interrupted != null)
+                    {
+                        AddCells("Devices", true, new[] { 76, 0 }, "待恢复", label + "   ·   " + State(interrupted));
+                        devices.Add(interrupted.Diff); disabled.Add(interrupted);
+                    }
+                    else
+                    {
+                        AddCells("Devices", false, new[] { 76, 0 }, diff == null ? "仅查看" : "已启用", label);
+                        devices.Add(diff); disabled.Add(null);
+                    }
                 }
                 if (history != null)
                     foreach (ChangeRecord r in history.Where(h => h.Diff.Device && h.Restorable))
                     {
                         string name = DeviceName(r.Diff);
-                        if (name == null || inspection.Devices.Armed.Contains(name) || Redactor.Label(name) != name) continue;
+                        if (name == null || inspection.Devices.Armed.Contains(name) || Redactor.HardwareLabel(name) != name) continue;
                         AddCells("Devices", r.Interrupted, new[] { 76, 0 }, "已禁用", name + "   ·   " + State(r));
                         devices.Add(r.Diff); disabled.Add(r);
                     }
@@ -573,7 +590,7 @@ namespace PowerDesk.UI
             {
                 foreach (ChangeRecord r in history)
                     AddCells("History", r.Interrupted, new[] { 63, 90, 0, 67 }, State(r), r.Created.ToLocalTime().ToString("MM-dd HH:mm"),
-                        r.Diff.Describe(Redactor.Label(DeviceName(r.Diff)), false), r.Id.ToString("N").Substring(0, 8));
+                        r.Diff.Describe(Redactor.HardwareLabel(DeviceName(r.Diff)), false), r.Id.ToString("N").Substring(0, 8));
                 Rows("History").SelectedIndex = Math.Max(0, Array.FindIndex(history, r => r.Interrupted));
             }
             Controls();
