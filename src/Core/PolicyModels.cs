@@ -6,37 +6,38 @@ namespace PowerDesk.Core
     // GUIDs from winnt.h (10.0.26100) and powercfg /qh for USB selective suspend.
     internal sealed class PolicySetting
     {
-        internal readonly string Name;
+        internal readonly string NameKey;
+        internal string Name { get { return Strings.Get(NameKey); } }
         internal readonly Guid Group, Setting;
         internal readonly uint Maximum;
-        internal readonly string[] Labels;
+        internal readonly string[] LabelKeys;
 
-        private PolicySetting(string name, string group, string setting, uint maximum, params string[] labels)
+        private PolicySetting(string nameKey, string group, string setting, uint maximum, params string[] labelKeys)
         {
-            Name = name;
+            NameKey = nameKey;
             Group = new Guid(group);
             Setting = new Guid(setting);
             Maximum = maximum;
-            Labels = labels;
+            LabelKeys = labelKeys;
         }
 
-        internal static readonly PolicySetting Lid = new PolicySetting("合盖动作",
+        internal static readonly PolicySetting Lid = new PolicySetting("Setting.Lid",
             "4f971e89-eebd-4455-a8de-9e59040e7347", "5ca83367-6e45-459f-a27b-476b1d01c936", 3,
-            "无操作", "睡眠", "休眠", "关机");
-        internal static readonly PolicySetting Cpu = new PolicySetting("最大处理器状态",
+            "Setting.Lid.0", "Setting.Lid.1", "Setting.Lid.2", "Setting.Lid.3");
+        internal static readonly PolicySetting Cpu = new PolicySetting("Setting.Cpu",
             "54533251-82be-4824-96c1-47b60b740d00", "bc5038f7-23e0-4960-96da-33abaf5935ec", 100);
-        internal static readonly PolicySetting Usb = new PolicySetting("USB 选择性暂停",
+        internal static readonly PolicySetting Usb = new PolicySetting("Setting.Usb",
             "2a737441-1930-4402-8d77-b2bebba308a3", "48e6b7a6-50f5-4782-a5d4-53bb8f07e226", 1,
-            "禁用", "启用");
-        internal static readonly PolicySetting Network = new PolicySetting("现代待机联网",
+            "Setting.Usb.0", "Setting.Usb.1");
+        internal static readonly PolicySetting Network = new PolicySetting("Setting.Network",
             "fea3413e-7e05-4911-9a71-700331f1c294", "f15576e8-98b7-4186-b944-eafa664402d9", 2,
-            "断开", "保持连接", "系统管理");
+            "Setting.Network.0", "Setting.Network.1", "Setting.Network.2");
         internal static readonly PolicySetting[] All = { Lid, Cpu, Usb, Network };
 
         internal string Format(uint? value)
         {
-            if (!value.HasValue || value > Maximum) return "未知";
-            return this == Cpu ? value + "%" : Labels[value.Value];
+            if (!value.HasValue || value > Maximum) return Strings.Get("Common.Unknown");
+            return this == Cpu ? value + "%" : Strings.Get(LabelKeys[value.Value]);
         }
     }
 
@@ -45,7 +46,7 @@ namespace PowerDesk.Core
         internal readonly PolicySetting Setting;
         internal readonly bool Ac;
         internal readonly uint Value;
-        internal string Scope { get { return Ac ? "接通电源 AC" : "使用电池 DC"; } }
+        internal string Scope { get { return Strings.Get(Ac ? "Preset.ScopeAc" : "Preset.ScopeDc"); } }
         internal string Title { get { return Scope + "  ·  " + Setting.Name + "  " + Setting.Format(Value); } }
 
         private Preset(PolicySetting setting, bool ac, uint value)
@@ -101,9 +102,9 @@ namespace PowerDesk.Core
 
         internal string Describe(string name, bool rollback)
         {
-            string oldValue = Device ? "允许" : Preset.Setting.Format(Before);
-            string newValue = Device ? "禁止" : Preset.Setting.Format(After);
-            return (Device ? "设备唤醒 · " + name + "（整机）" : Preset.Setting.Name + " · " + Preset.Scope) +
+            string oldValue = Device ? Strings.Get("Diff.Allow") : Preset.Setting.Format(Before);
+            string newValue = Device ? Strings.Get("Diff.Block") : Preset.Setting.Format(After);
+            return (Device ? Strings.Format("Diff.DeviceTitle", name) : Preset.Setting.Name + " · " + Preset.Scope) +
                 "    " + (rollback ? newValue + " → " + oldValue : oldValue + " → " + newValue);
         }
     }

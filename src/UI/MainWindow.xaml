@@ -24,6 +24,13 @@
         <Style TargetType="ComboBox">
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="ToolTip" Value="{Binding SelectedItem, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="ToolTip" Value="{Binding}"/>
+                    </Style>
+                </Setter.Value>
+            </Setter>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
@@ -65,12 +72,12 @@
             <Setter Property="Foreground" Value="#445F71"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Height" Value="46"/>
-            <Setter Property="Margin" Value="14,3"/>
+            <Setter Property="Margin" Value="10,3"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Tile" CornerRadius="8" Background="Transparent" Padding="15,0">
+                        <Border x:Name="Tile" CornerRadius="8" Background="Transparent" Padding="12,0">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -90,7 +97,7 @@
         <Style x:Key="Icon" TargetType="Path">
             <Setter Property="Width" Value="20"/>
             <Setter Property="Height" Value="20"/>
-            <Setter Property="Margin" Value="0,0,13,0"/>
+            <Setter Property="Margin" Value="0,0,10,0"/>
             <Setter Property="Stroke" Value="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource Self}}"/>
             <Setter Property="StrokeThickness" Value="1.6"/>
             <Setter Property="StrokeStartLineCap" Value="Round"/>
@@ -182,49 +189,49 @@
         </Grid.ColumnDefinitions>
         <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Margin="23,29,8,33" Orientation="Horizontal">
+                <StackPanel DockPanel.Dock="Top" Margin="20,29,8,33" Orientation="Horizontal">
                     <Border Background="{StaticResource Accent}" Width="39" Height="39" CornerRadius="11">
                         <Path Data="M11,1 V11 M5,4 A10,10 0 1 0 17,4" StrokeThickness="2.4"
                               Width="22" Height="24" Stroke="White" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                     </Border>
-                    <StackPanel Margin="11,-4,0,0">
+                    <StackPanel Margin="11,-3,0,0">
                         <TextBlock FontSize="20" FontWeight="Bold" Text="PowerDesk"/>
-                        <TextBlock Foreground="{StaticResource Muted}" FontSize="12" Text="电源管家"/>
+                        <TextBlock x:Name="BrandSubtitle" Foreground="{StaticResource Muted}" FontSize="12" Text="电源管家"/>
                     </StackPanel>
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="29,0,0,26" TextElement.Foreground="#577080">
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="18,0,8,26" TextElement.Foreground="#577080">
                     <Path Style="{StaticResource Icon}" Data="M3,9 H17 V18 H3 Z M6,9 V6 A4,4 0 0 1 14,6 V9 M10,13 V14"/>
-                    <TextBlock Text="按需授权  ·  v0.1.1" FontSize="13" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="FooterVersion" Text="按需授权  ·  v0.1.1" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <StackPanel>
                     <RadioButton x:Name="Overview" IsChecked="True" AutomationProperties.Name="总览与电池">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Data="M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z"/>
-                            <TextBlock Text="总览与电池"/>
+                            <TextBlock x:Name="NavOverviewText" Text="总览与电池"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Sleep" AutomationProperties.Name="睡眠审计">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Data="M9,2 A8,8 0 1 0 18,12 A8,8 0 0 1 9,2 Z M15,2 V6 M13,4 H17"/>
-                            <TextBlock Text="睡眠审计"/>
+                            <TextBlock x:Name="NavSleepText" Text="睡眠审计"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Wake" AutomationProperties.Name="防睡与唤醒">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Data="M1,10 H5 L8,3 L12,17 L15,10 H19"/>
-                            <TextBlock Text="防睡与唤醒"/>
+                            <TextBlock x:Name="NavWakeText" Text="防睡与唤醒"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="Policy" AutomationProperties.Name="策略与快照">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Data="M2,5 H6 M10,5 H18 M2,15 H11 M15,15 H18 M6,5 A2,2 0 1 0 10,5 A2,2 0 1 0 6,5 M11,15 A2,2 0 1 0 15,15 A2,2 0 1 0 11,15"/>
-                            <TextBlock Text="策略与快照"/>
+                            <TextBlock x:Name="NavPolicyText" Text="策略与快照"/>
                         </StackPanel>
                     </RadioButton>
                 </StackPanel>
             </DockPanel>
         </Border>
-        <Grid Grid.Column="1" Margin="22,16,22,18">
+        <Grid Grid.Column="1" Margin="20,16,20,18">
             <Grid.RowDefinitions>
                 <RowDefinition Height="40"/>
                 <RowDefinition Height="42"/>
@@ -232,33 +239,49 @@
                 <RowDefinition/>
                 <RowDefinition Height="159"/>
             </Grid.RowDefinitions>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <TextBlock x:Name="Heading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="25"/>
-                <Border x:Name="StateBadge" Background="{StaticResource Subtle}" Margin="13,3,0,0" MinWidth="94" VerticalAlignment="Center" CornerRadius="5" Padding="9,4">
-                    <TextBlock x:Name="PageState" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" Text="只读"/>
-                </Border>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <TextBlock x:Name="Updated" Style="{StaticResource Field}" Margin="0,0,15,0" FontSize="12"/>
-                <Button x:Name="Refresh" Cursor="Hand" VerticalAlignment="Center" Padding="14,8" Foreground="#274A58" AutomationProperties.Name="刷新">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Surface" CornerRadius="7" BorderThickness="1" BorderBrush="#D4E0E6" Background="White" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#EBF5F3"/></Trigger>
-                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#D6EEE9"/></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource Icon}" Width="17" Height="17" Margin="0,0,7,0"
-                              Data="M15,7 A6.5,6.5 0 1 0 14,12 M15,3 V7 H11"/>
-                        <TextBlock x:Name="RefreshLabel" Text="刷新" FontSize="13"/>
-                    </StackPanel>
-                </Button>
-            </StackPanel>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <TextBlock x:Name="Updated" Style="{StaticResource Field}" Margin="0,0,10,0" FontSize="12"/>
+                    <Button x:Name="LanguageToggle" Cursor="Hand" VerticalAlignment="Center" Padding="8,6" Margin="0,0,8,0"
+                            Foreground="#274A58" FontSize="12" Content="中文 / EN" AutomationProperties.Name="中文 / EN">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="LangSurface" CornerRadius="7" BorderThickness="1" BorderBrush="#D4E0E6" Background="White" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="LangSurface" Property="Background" Value="#EBF5F3"/></Trigger>
+                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="LangSurface" Property="Background" Value="#D6EEE9"/></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                    <Button x:Name="Refresh" Cursor="Hand" VerticalAlignment="Center" Padding="10,6" Foreground="#274A58" AutomationProperties.Name="刷新">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Surface" CornerRadius="7" BorderThickness="1" BorderBrush="#D4E0E6" Background="White" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#EBF5F3"/></Trigger>
+                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#D6EEE9"/></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Width="16" Height="16" Margin="0,0,6,0"
+                                  Data="M15,7 A6.5,6.5 0 1 0 14,12 M15,3 V7 H11"/>
+                            <TextBlock x:Name="RefreshLabel" Text="刷新" FontSize="12"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock x:Name="Heading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="20"/>
+                    <Border x:Name="StateBadge" Background="{StaticResource Subtle}" Margin="10,2,0,0" MinWidth="74" VerticalAlignment="Center" CornerRadius="5" Padding="9,4">
+                        <TextBlock x:Name="PageState" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" Text="只读"/>
+                    </Border>
+                </StackPanel>
+            </DockPanel>
             <DockPanel Grid.Row="1" Margin="0,1,0,9" TextElement.FontSize="13">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="10,0,0,0">
                     <Path Style="{StaticResource Icon}" Data="M6,2 V7 M14,2 V7 M4,7 H16 V9 A6,6 0 0 1 4,9 Z M10,15 V18"
@@ -319,7 +342,7 @@
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                         <TextBlock x:Name="TrendSummary" DockPanel.Dock="Right" FontSize="12" Style="{StaticResource Field}"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="满充容量趋势" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock x:Name="TrendTitle" Text="满充容量趋势" FontWeight="SemiBold" FontSize="16"/>
                             <TextBlock Text="mWh" Margin="7,0,0,0" Style="{StaticResource Field}" FontSize="12"/>
                         </StackPanel>
                     </DockPanel>
@@ -349,8 +372,8 @@
                             </Button.Template>
                         </Button>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="近期使用" FontSize="16" FontWeight="SemiBold"/>
-                            <TextBlock Text="电池供电时的活跃时长与总耗电" Margin="10,0,0,0" Style="{StaticResource Field}" FontSize="12"/>
+                            <TextBlock x:Name="UsageTitle" Text="近期使用" FontSize="16" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="UsageSubtitle" Text="电池供电时的活跃时长与总耗电" Margin="10,0,0,0" Style="{StaticResource Field}" FontSize="12"/>
                         </StackPanel>
                     </DockPanel>
                     <UniformGrid x:Name="DayRows" Grid.Row="1" Columns="3" Rows="1" VerticalAlignment="Center">
@@ -393,8 +416,8 @@
                 <Border Style="{StaticResource Panel}" Margin="0,11,0,0" Padding="14,9,14,6">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top">
-                            <Button x:Name="Export" Style="{StaticResource Action}" DockPanel.Dock="Right" Content="导出脱敏诊断报告"/>
-                            <Button x:Name="Study" Style="{StaticResource Primary}" DockPanel.Dock="Right" Margin="0,0,7,0" Content="授权采集睡眠报告 (UAC)"/>
+                            <Button x:Name="Export" Style="{StaticResource Action}" DockPanel.Dock="Right" Padding="10,5" Content="导出脱敏报告"/>
+                            <Button x:Name="Study" Style="{StaticResource Primary}" DockPanel.Dock="Right" Padding="10,5" Margin="0,0,7,0" Content="授权采集睡眠报告 (UAC)"/>
                             <TextBlock x:Name="TimelineTitle" Style="{StaticResource Section}" Text="睡眠时间轴"/>
                         </DockPanel>
                         <ListBox x:Name="Timeline" Style="{StaticResource Rows}" AutomationProperties.Name="睡眠会话"/>
@@ -444,11 +467,11 @@
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                         <DockPanel>
-                            <TextBlock x:Name="PlanTitle" Style="{StaticResource Section}" Text="系统计划" Width="96"/>
+                            <TextBlock x:Name="PlanTitle" Style="{StaticResource Section}" Text="系统计划" Width="112"/>
                             <ComboBox x:Name="Plans" Height="27" FontSize="12" AutomationProperties.Name="查看电源计划"/>
                         </DockPanel>
                         <DockPanel Grid.Row="1">
-                            <TextBlock x:Name="PresetTitle" Style="{StaticResource Section}" Text="当前计划预设" Width="96"/>
+                            <TextBlock x:Name="PresetTitle" Style="{StaticResource Section}" Text="当前计划预设" Width="112"/>
                             <Button x:Name="Preview" DockPanel.Dock="Right" Style="{StaticResource Primary}" Margin="9,0,0,0" Content="预览差异"/>
                             <ComboBox x:Name="Presets" Height="27" FontSize="12" AutomationProperties.Name="选择单项预设"/>
                         </DockPanel>
@@ -471,7 +494,7 @@
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,9,0,0">
                         <Button x:Name="Approve" Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="锁定差异并授权 (UAC)"/>
                         <Button x:Name="Cancel" Style="{StaticResource Action}" DockPanel.Dock="Right" Margin="0,0,9,0" Content="取消"/>
-                        <TextBlock Style="{StaticResource Field}" FontSize="12" Text="授权后请再次核对原值"/>
+                        <TextBlock x:Name="ReviewHint" Style="{StaticResource Field}" FontSize="12" Text="授权后请再次核对原值"/>
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
@@ -487,13 +510,13 @@
             <DockPanel Margin="24,0" TextElement.FontSize="12" TextElement.Foreground="#446071">
                 <TextBlock x:Name="Workflow" VerticalAlignment="Center" DockPanel.Dock="Right" Foreground="{StaticResource Accent}" FontWeight="SemiBold" Margin="15,0,0,0"/>
                 <Ellipse x:Name="Indicator" Width="7" Height="7" Fill="{StaticResource Accent}" Margin="0,0,9,0"/>
-                <TextBlock Text="权限  " VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusPrivilegeLabel" Text="权限  " VerticalAlignment="Center"/>
                 <TextBlock x:Name="Privilege" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <Border Background="{StaticResource Line}" Width="1" Height="14" Margin="19,0"/>
-                <TextBlock Text="设备  " VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusDeviceLabel" Text="设备  " VerticalAlignment="Center"/>
                 <TextBlock x:Name="Device" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="根据系统电池的检测结果推断"/>
                 <Border Background="{StaticResource Line}" Width="1" Height="14" Margin="19,0"/>
-                <TextBlock Text="电源计划  " VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusPlanLabel" Text="电源计划  " VerticalAlignment="Center"/>
                 <TextBlock x:Name="ActivePlan" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>

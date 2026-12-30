@@ -94,7 +94,7 @@ namespace PowerDesk.Elevation
         internal OperationResult<bool> Request(ElevationAction action)
         {
             if (action != ElevationAction.ProbeAdmin)
-                return OperationResult<bool>.Fail(ErrorCode.InvalidInput, "未授权的提权动作");
+                return OperationResult<bool>.Fail(ErrorCode.InvalidInput, Strings.Get("Error.UnauthorizedAction"));
             Guid nonce = Guid.NewGuid();
             try
             {
@@ -119,7 +119,7 @@ namespace PowerDesk.Elevation
 
         private static OperationResult<bool> Denied()
         {
-            return OperationResult<bool>.Fail(ErrorCode.Denied, "提权已取消或无法验证结果");
+            return OperationResult<bool>.Fail(ErrorCode.Denied, Strings.Get("Error.ElevationDenied"));
         }
 
         internal static OperationResult<ReportChannel> Exchange(ElevationAction action, string digest)
@@ -224,10 +224,10 @@ namespace PowerDesk.Elevation
         private static OperationResult<ReportChannel> Failed(ErrorCode error)
         {
             return OperationResult<ReportChannel>.Fail(error, Redactor.SafeText(
-                error == ErrorCode.Conflict ? "原值或设备已变化，停止操作。请刷新核对。" :
-                error == ErrorCode.RecoveryRequired ? "写入结果待核实，请到策略页恢复快照。" :
-                error == ErrorCode.Integrity ? "备份或校验未通过。请检查快照状态。" :
-                error == ErrorCode.ProcessFailed ? "采集失败或报告格式不支持。" : "授权取消或结果未确认，请刷新核对。"));
+                error == ErrorCode.Conflict ? Strings.Get("Error.Conflict") :
+                error == ErrorCode.RecoveryRequired ? Strings.Get("Error.RecoveryRequired") :
+                error == ErrorCode.Integrity ? Strings.Get("Error.Integrity") :
+                error == ErrorCode.ProcessFailed ? Strings.Get("Error.ProcessFailed") : Strings.Get("Error.Denied")));
         }
 
         internal static int Handle(string[] args, Func<ChangeRecord, string, bool, bool> confirm = null)

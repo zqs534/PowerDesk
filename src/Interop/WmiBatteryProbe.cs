@@ -87,7 +87,7 @@ namespace PowerDesk.Interop
                 (b.Name == null || !b.DesignCapacityMWh.HasValue || !b.FullChargeCapacityMWh.HasValue || !b.Percent.HasValue)))
                 packs = Assemble(rows, Query(@"root\cimv2", Fallback));
             return packs.Length > 0 ? OperationResult<BatteryInfo[]>.Ok(packs) :
-                OperationResult<BatteryInfo[]>.Fail(ErrorCode.Unavailable, Redactor.SafeText("未能获取实时电池数据"));
+                OperationResult<BatteryInfo[]>.Fail(ErrorCode.Unavailable, Redactor.SafeText(Strings.Get("Error.WmiUnavailable")));
         }
 
         internal static BatteryInfo[] Assemble(IEnumerable<Row> rows, IList<Row> fallback)

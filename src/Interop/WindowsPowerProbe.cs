@@ -60,7 +60,7 @@ namespace PowerDesk.Interop
         {
             PowerStatus status;
             if (!GetSystemPowerStatus(out status))
-                return OperationResult<BatteryStatus>.Fail(ErrorCode.Unavailable, "无法读取供电状态");
+                return OperationResult<BatteryStatus>.Fail(ErrorCode.Unavailable, Strings.Get("Error.ReadBatteryStatus"));
             return OperationResult<BatteryStatus>.Ok(DecodeBattery(status.BatteryFlag, status.ACLineStatus,
                 status.BatteryLifePercent, status.BatteryLifeTime));
         }
@@ -77,7 +77,7 @@ namespace PowerDesk.Interop
             PowerCapabilities caps;
             if (Environment.OSVersion.Version < new Version(6, 2) ||
                 Marshal.SizeOf(typeof(PowerCapabilities)) != 76 || !GetPwrCapabilities(out caps))
-                return OperationResult<bool>.Fail(ErrorCode.Unavailable, "待机能力未知");
+                return OperationResult<bool>.Fail(ErrorCode.Unavailable, Strings.Get("Error.StandbyUnknown"));
             return OperationResult<bool>.Ok(caps.AoAc != 0);
         }
 
@@ -94,7 +94,7 @@ namespace PowerDesk.Interop
         {
             IntPtr scheme;
             if (PowerGetActiveScheme(IntPtr.Zero, out scheme) != 0 || scheme == IntPtr.Zero)
-                return OperationResult<PowerPlan>.Fail(ErrorCode.Unavailable, "无法读取当前计划");
+                return OperationResult<PowerPlan>.Fail(ErrorCode.Unavailable, Strings.Get("Error.ReadActivePlan"));
             try
             {
                 Guid id = (Guid)Marshal.PtrToStructure(scheme, typeof(Guid));

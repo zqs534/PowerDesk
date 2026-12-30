@@ -81,7 +81,7 @@ namespace PowerDesk.Safety
 
         internal string LabelText(string text, bool maskIdentity)
         {
-            if (string.IsNullOrWhiteSpace(text)) return "未知";
+            if (string.IsNullOrWhiteSpace(text)) return PowerDesk.Core.Strings.Get("Common.Unknown");
             if (text.Length > 160 || !Regex.IsMatch(text, @"\A[\p{L}\p{N} .,_()+#&®™\-]+\z") ||
                 LabelNetwork.IsMatch(text)) return Mask;
             return maskIdentity ? Redact(text) : RedactStructural(text);
@@ -89,7 +89,7 @@ namespace PowerDesk.Safety
 
         internal static string OwnerLabel(string text)
         {
-            if (text == null) return "未知";
+            if (text == null) return PowerDesk.Core.Strings.Get("Common.Unknown");
             int last = text.LastIndexOfAny(new[] { '\\', '/' });
             if (last >= 0)
             {

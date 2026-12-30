@@ -72,12 +72,12 @@ namespace PowerDesk.Core
             {
                 switch (Id)
                 {
-                    case 1: return "唤醒记录";
-                    case 42: return "进入睡眠";
-                    case 107: return "从睡眠恢复";
-                    case 506: return "进入现代待机";
-                    case 507: return "退出现代待机";
-                    default: return "未知";
+                    case 1: return Strings.Get("Event.1");
+                    case 42: return Strings.Get("Event.42");
+                    case 107: return Strings.Get("Event.107");
+                    case 506: return Strings.Get("Event.506");
+                    case 507: return Strings.Get("Event.507");
+                    default: return Strings.Get("Common.Unknown");
                 }
             }
         }

@@ -63,7 +63,7 @@ namespace PowerDesk.Core
         private static OperationResult<T> TryRead<T>(Func<OperationResult<T>> read)
         {
             try { return read(); }
-            catch (Exception) { return OperationResult<T>.Fail(ErrorCode.Unavailable, "探测不可用"); }
+            catch (Exception) { return OperationResult<T>.Fail(ErrorCode.Unavailable, Strings.Get("Error.ProbeUnavailable")); }
         }
     }
 }

@@ -33,9 +33,9 @@ namespace PowerDesk.Safety
         private static OperationResult<ChangeRecord> Stop(ErrorCode error)
         {
             return OperationResult<ChangeRecord>.Fail(error, Redactor.SafeText(
-                error == ErrorCode.RecoveryRequired ? "存在未确认的写入，只能核对后恢复" :
-                error == ErrorCode.Conflict ? "计划、设备或原值已变化，已停止" :
-                error == ErrorCode.Denied ? "未确认操作" : "快照、备份或授权校验失败，已停止"));
+                error == ErrorCode.RecoveryRequired ? Strings.Get("Error.TxRecovery") :
+                error == ErrorCode.Conflict ? Strings.Get("Error.TxConflict") :
+                error == ErrorCode.Denied ? Strings.Get("Error.TxDenied") : Strings.Get("Error.TxIntegrity")));
         }
 
         // The transport carries an opaque digest only. Rebuild all candidates from

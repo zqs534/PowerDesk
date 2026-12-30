@@ -38,7 +38,7 @@ namespace PowerDesk.Safety
         // There is deliberately no field for raw reasons, paths, SSIDs or device names.
         private static string Cell(object value, bool json, Redactor redactor, bool checkIdentity)
         {
-            if (value == null) return json ? "null" : "未知";
+            if (value == null) return json ? "null" : Strings.Get("Common.Unknown");
             if (value is string)
             {
                 string label = (string)value;
@@ -48,7 +48,7 @@ namespace PowerDesk.Safety
                 return json ? "\"" + label + "\"" : label;
             }
             if (value is double && (double.IsNaN((double)value) || double.IsInfinity((double)value)))
-                return json ? "null" : "未知";
+                return json ? "null" : Strings.Get("Common.Unknown");
             return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
 
@@ -60,9 +60,9 @@ namespace PowerDesk.Safety
                 "[" + string.Join(",", rows.Select(row => "{" + string.Join(",", names.Select((n, i) =>
                     "\"" + n + "\":" + Cell(row[i], true, redactor, checkIdentity))) + "}")) + "]");
             string heading = "## " + title + "\n\n";
-            if (rows == null) return heading + "未采集或不可用\n";
+            if (rows == null) return heading + Strings.Get("Common.NotCollected") + "\n";
             string[] lines = rows.Select(row => "| " + string.Join(" | ", row.Select(v => Cell(v, false, redactor, checkIdentity))) + " |").ToArray();
-            if (lines.Length == 0) return heading + "无记录\n";
+            if (lines.Length == 0) return heading + Strings.Get("Common.None") + "\n";
             return heading + "| " + string.Join(" | ", names) + " |\n|" + string.Concat(names.Select(n => " --- |")) +
                 "\n" + string.Join("\n", lines) + "\n";
         }
@@ -79,25 +79,25 @@ namespace PowerDesk.Safety
             };
             string[] parts =
             {
-                Table(json, "batteries", "电池健康", "id healthPct fullMWh designMWh cycles",
+                Table(json, "batteries", Strings.Get("Diag.Batteries"), "id healthPct fullMWh designMWh cycles",
                     Batteries == null ? null : Batteries.Select((b, i) => new object[] { i + 1, b.HealthPercent,
                         b.RelativeCapacity ? null : b.FullChargeCapacityMWh, b.RelativeCapacity ? null : b.DesignCapacityMWh, b.CycleCount }), redactor),
-                Table(json, "sessions", "睡眠会话（负值为掉电）", "id type start end seconds deltaMWh deltaPct dripsPct",
+                Table(json, "sessions", Strings.Get("Diag.Sessions"), "id type start end seconds deltaMWh deltaPct dripsPct",
                     Sessions == null ? null : Sessions.Select((s, i) => new object[] { i + 1, SafeType(s.Type),
                         Stamp(s.Start), Stamp(s.End), Seconds(s.Duration), s.EnergyChangeMWh, s.EnergyChangePercent, s.DripsPercent }), redactor),
-                Table(json, "offenders", "活跃来源", "session source type activeSeconds activePct",
+                Table(json, "offenders", Strings.Get("Diag.Offenders"), "session source type activeSeconds activePct",
                     Sessions == null ? null : Sessions.SelectMany((s, i) => s.Offenders.Select(o =>
                         new object[] { i + 1, alias(o.Name), SafeType(o.Type), Seconds(o.ActiveTime), o.ActivePercent })), redactor),
-                Table(json, "requests", "防睡请求", "kind ownerType source", Requests == null ? null :
+                Table(json, "requests", Strings.Get("Diag.Requests"), "kind ownerType source", Requests == null ? null :
                     Requests.Select(p => new object[] { p.Kind.ToString(), p.OwnerKind.ToString(), alias(p.Owner) }), redactor),
-                Table(json, "lastWake", "唤醒历史", "historyCount sourceCount", Wake == null ? null :
+                Table(json, "lastWake", Strings.Get("Diag.LastWake"), "historyCount sourceCount", Wake == null ? null :
                     new[] { new object[] { Wake.Count, Wake.SourceCount } }, redactor),
-                Table(json, "armed", "已启用唤醒的设备", "device", Armed == null ? null : Armed.Select(n => new object[] { alias(n) }), redactor),
-                Table(json, "events", "系统电源事件", "time eventId", Events == null ? null :
+                Table(json, "armed", Strings.Get("Diag.Armed"), "device", Armed == null ? null : Armed.Select(n => new object[] { alias(n) }), redactor),
+                Table(json, "events", Strings.Get("Diag.Events"), "time eventId", Events == null ? null :
                     Events.Select(e => new object[] { Stamp(e.Time), e.Id }), redactor)
             };
             string report = json ? "{\n" + string.Join(",\n", parts) + "\n}\n" :
-                "# PowerDesk 脱敏诊断\n\n来源编号仅在本报告内有效。时间含时区，时长以秒计。\n\n" + string.Join("\n", parts);
+                Strings.Get("Diag.Title") + "\n\n" + Strings.Get("Diag.Intro") + "\n\n" + string.Join("\n", parts);
             // Verify structural patterns (paths, UNC, env vars, 8.3 names, SSIDs) across the full document.
             // Schema keys and closed constants never depend on user/host names and must not fail on short identities.
             if (redactor.RedactStructural(report) != report) throw new InvalidDataException();

@@ -34,8 +34,8 @@ namespace PowerDesk.Safety
             {
                 if (ex is InvalidDataException || ex is XmlException || ex is FormatException ||
                     ex is OverflowException || ex is ArgumentException)
-                    return OperationResult<T>.Fail(ErrorCode.Integrity, "快照清单损坏或版本不兼容");
-                return OperationResult<T>.Fail(ErrorCode.Storage, "无法访问快照或读取计划，请重新检查清单");
+                    return OperationResult<T>.Fail(ErrorCode.Integrity, Strings.Get("Error.CatalogCorrupt"));
+                return OperationResult<T>.Fail(ErrorCode.Storage, Strings.Get("Error.CatalogAccess"));
             }
         }
 
@@ -66,11 +66,11 @@ namespace PowerDesk.Safety
             {
                 SnapshotMetadata item = catalog.Load(id);
                 if (item.State != SnapshotState.Created)
-                    return OperationResult<DryRunPlan>.Fail(ErrorCode.InvalidState, "快照已锁定");
+                    return OperationResult<DryRunPlan>.Fail(ErrorCode.InvalidState, Strings.Get("Error.SnapshotLocked"));
                 if (after == Guid.Empty || after == item.OriginalPlan)
-                    return OperationResult<DryRunPlan>.Fail(ErrorCode.InvalidInput, "目标计划无效或没有变化");
+                    return OperationResult<DryRunPlan>.Fail(ErrorCode.InvalidInput, Strings.Get("Error.SnapshotTargetInvalid"));
                 if (target.ReadActive() != item.OriginalPlan)
-                    return OperationResult<DryRunPlan>.Fail(ErrorCode.Conflict, "当前计划已变化，请重新创建快照");
+                    return OperationResult<DryRunPlan>.Fail(ErrorCode.Conflict, Strings.Get("Error.SnapshotPlanChanged"));
                 return OperationResult<DryRunPlan>.Ok(new DryRunPlan(item, after));
             });
         }
@@ -152,7 +152,7 @@ namespace PowerDesk.Safety
         private static OperationResult<SnapshotMetadata> Reject(ErrorCode reason)
         {
             return OperationResult<SnapshotMetadata>.Fail(reason, reason == ErrorCode.RecoveryRequired
-                ? "操作结果未确认，请检查快照并回滚" : "计划或快照未通过校验，已拒绝操作");
+                ? Strings.Get("Error.SnapshotUnconfirmed") : Strings.Get("Error.SnapshotRejected"));
         }
     }
 #endif

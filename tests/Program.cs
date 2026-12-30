@@ -235,6 +235,7 @@ namespace PowerDesk.Tests
             CheckAuditOne();
             CheckAuditTwo();
             CheckStress();
+            CheckLocalization();
         }
     }
 }

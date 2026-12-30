@@ -120,43 +120,44 @@ namespace PowerDesk.UI
         // checks with a fresh device inventory, original values and private journal.
         private string RecoveryProblem(ChangeRecord record)
         {
-            if (record.Diff.Plan != inspection.Active.Id) return "请先切换回快照所对应的电源计划，再刷新。";
+            if (record.Diff.Plan != inspection.Active.Id) return Strings.Get("Policy.RecoveryWrongPlan");
             if (history.TakeWhile(r => r.Id != record.Id).Any(r => r.Restorable &&
-                SnapshotManager.SameIndex(record.Diff, r.Diff))) return "同一项有较新的更改，请先恢复较新的快照。";
+                SnapshotManager.SameIndex(record.Diff, r.Diff))) return Strings.Get("Policy.RecoveryNewerExists");
             PowerDiff diff = record.Diff;
             uint? current;
             if (diff.Device)
             {
                 uint state;
                 string name = inspection.Devices.Resolve(diff.DeviceKey, out state);
-                if (name == null || Redactor.HardwareLabel(name) != name) return "设备无法唯一确认，请检查连接后刷新。";
+                if (name == null || Redactor.HardwareLabel(name) != name) return Strings.Get("Policy.RecoveryDeviceMissing");
                 current = state;
             }
             else current = inspection.Indices(inspection.Active, diff.Preset.Setting)[diff.Preset.Ac ? 0 : 1];
             if (current == diff.After || (record.Interrupted && current == diff.Before)) return null;
-            return current == diff.Before ? "当前已是原值，不能重复恢复。" : "当前值未知或已被其他操作更改，已停止。";
+            return current == diff.Before ? Strings.Get("Policy.RecoveryAlreadyOriginal") : Strings.Get("Policy.RecoveryExternalChange");
         }
 
         private void Controls()
         {
             bool ready = !inspecting && !authorizing && !exporting && review == null;
             bool supported = machine == null || machine.SupportsModernStandby != false;
-            Set("RefreshLabel", inspecting ? "读取中" : "刷新");
-            ButtonNamed("Approve").Content = authorizing ? "等待管理员复核…" : "锁定差异并授权 (UAC)";
-            ButtonNamed("Study").Content = !supported ? "不支持现代待机" : authorizing && review == null ?
-                "正在请求授权…" : "授权采集睡眠报告 (UAC)";
-            ButtonNamed("RequestsButton").Content = authorizing && review == null ? "正在请求授权…" : "采集防睡请求 (UAC)";
-            ButtonNamed("Study").ToolTip = supported ? "只读采集最近的 SleepStudy 会话" : "此设备仍可查看系统事件";
+            Set("RefreshLabel", Strings.Get(inspecting ? "Common.Loading" : "Common.Refresh"));
+            ButtonNamed("Approve").Content = Strings.Get(authorizing ? "Review.Approving" : "Review.Approve");
+            ButtonNamed("Study").Content = Strings.Get(!supported ? "Sleep.StudyUnsupported" : authorizing && review == null ?
+                "Sleep.StudyRequesting" : "Sleep.StudyButton");
+            ButtonNamed("RequestsButton").Content = Strings.Get(authorizing && review == null ?
+                "Sleep.StudyRequesting" : "Wake.RequestsButton");
+            ButtonNamed("Study").ToolTip = Strings.Get(supported ? "Sleep.StudyTooltip" : "Sleep.StudyUnsupportedTooltip");
             ButtonNamed("Study").IsEnabled = ready && supported;
             ButtonNamed("RequestsButton").IsEnabled = ButtonNamed("Refresh").IsEnabled = ready;
             ButtonNamed("Export").IsEnabled = ready;
-            ButtonNamed("Export").Content = exporting ? "正在导出…" : "导出脱敏诊断报告";
+            ButtonNamed("Export").Content = Strings.Get(exporting ? "Sleep.Exporting" : "Sleep.ExportButton");
             ButtonNamed("Cancel").IsEnabled = review != null && !authorizing;
             if (review != null && !authorizing && !staleReview && (machine == null || machine.IsAdministrator != false ||
                 machine.ActivePlan == null || machine.ActivePlan.Id != review.Diff.Plan))
             {
                 staleReview = true;
-                notice = "当前计划或权限已变化。请取消并刷新，重新预览。";
+                notice = Strings.Get("Review.NoticeStale");
                 ShowPage();
             }
             ButtonNamed("Approve").IsEnabled = review != null && !authorizing && !staleReview;
@@ -173,7 +174,7 @@ namespace PowerDesk.UI
             ButtonNamed("EnableWake").IsEnabled = selected && disabled[index] != null && deviceProblem == null &&
                 (!pending || disabled[index].Interrupted);
             ToolTipService.SetShowOnDisabled(ButtonNamed("EnableWake"), true);
-            ButtonNamed("EnableWake").ToolTip = deviceProblem ?? "从本机已确认的快照恢复设备唤醒";
+            ButtonNamed("EnableWake").ToolTip = deviceProblem ?? Strings.Get("Wake.EnableTooltip");
             int plan = Choices("Plans").SelectedIndex;
             bool active = safe && plan >= 0 && plan < inspection.Plans.Length && inspection.Plans[plan].Id == inspection.Active.Id;
             int preset = Choices("Presets").SelectedIndex;
@@ -185,14 +186,34 @@ namespace PowerDesk.UI
             string problem = restorable ? RecoveryProblem(history[row]) : null;
             ButtonNamed("Rollback").IsEnabled = restorable && problem == null && (!pending || history[row].Interrupted);
             ToolTipService.SetShowOnDisabled(ButtonNamed("Rollback"), true);
-            ButtonNamed("Rollback").ToolTip = problem ?? "预览所选快照的恢复范围";
-            Set("Scope", history == null ? "快照清单不可用，已阻止写入" : problem != null ? problem :
-                pending ? "存在未确认的操作。请先恢复标记为待恢复的快照。" :
-                drifted ? "此项与上次写入的值或时间顺序不符，请先核对历史快照。" :
-                machine != null && machine.IsAdministrator == true ? "请以普通权限打开主窗口，再按需授权。" :
-                inspection != null && (!inspection.ListVerified || drift) ? "计划已变化或无法验证，请刷新后重试。" :
-                !active && plan >= 0 ? "仅供查看。要修改预设，请选中标记为当前的电源计划。" :
-                "上方为所选计划的 AC / DC 值。预设每次只改一项，写入前备份当前计划。");
+            ButtonNamed("Rollback").ToolTip = problem ?? Strings.Get("Policy.RollbackTooltip");
+            string scope = history == null ? Strings.Get("Policy.ScopeHistoryMissing") : problem != null ? problem :
+                pending ? Strings.Get("Policy.ScopePending") :
+                drifted ? Strings.Get("Policy.ScopeDrifted") :
+                machine != null && machine.IsAdministrator == true ? Strings.Get("Policy.ScopeAdminWindow") :
+                inspection != null && (!inspection.ListVerified || drift) ? Strings.Get("Policy.ScopePlanUnverified") :
+                !active && plan >= 0 ? Strings.Get("Policy.ScopeReadOnlyPlan") :
+                Strings.Get("Policy.ScopeDefault");
+            Set("Scope", scope);
+            Find<TextBlock>("Scope").ToolTip = scope;
+        }
+
+        private void RenderReview()
+        {
+            if (review == null) return;
+            PowerDiff diff = review.Diff;
+            ChangeRecord restore = review.Restore;
+            string name = DeviceName(diff);
+            Set("ReviewTitle", Strings.Get(restore == null ? "Review.TitleApply" : "Review.TitleRestore"));
+            Set("Diff", diff.Describe(name, restore != null));
+            string trustNote = ChangeStore.RunningFromProtectedLocation() ? "" : Strings.Get("Review.PortableNote");
+            Set("ReviewDetail", Strings.Format("Review.LinePlan", diff.Plan) + "\n" +
+                (diff.Device ? Strings.Get("Review.LineDeviceScope") :
+                Strings.Format("Review.LineSettingScope", diff.Preset.Setting.Group, diff.Preset.Setting.Setting)) +
+                "\n" + (restore == null ? Strings.Get("Review.LineApplyNote") :
+                Strings.Format("Review.LineSnapshot", restore.Id) + (restore.Interrupted ?
+                    Strings.Get(diff.Device ? "Review.LineInterruptedDevice" : "Review.LineInterruptedSetting") : "")) +
+                Strings.Format("Review.LineFingerprint", review.Digest.Substring(0, 20)) + trustNote);
         }
 
         private void Preview(PowerDiff diff, ChangeRecord restore)
@@ -203,23 +224,13 @@ namespace PowerDesk.UI
                 string name = DeviceName(diff);
                 if (diff.Device && (name == null || Redactor.HardwareLabel(name) != name)) throw new InvalidOperationException();
                 review = new ReviewTicket(diff, restore);
-                Set("ReviewTitle", restore == null ? "Dry-Run · 确认差异" : "Dry-Run · 恢复快照");
-                Set("Diff", diff.Describe(name, restore != null));
-                string trustNote = ChangeStore.RunningFromProtectedLocation() ? "" :
-                    "\n运行位置  便携/用户可写目录（如需管理员 ACL 目录保护，请使用安装版部署至 Program Files）";
-                Set("ReviewDetail", "计划  " + diff.Plan + "\n" +
-                    (diff.Device ? "影响此设备在所有电源计划下的唤醒权限。请保留其他唤醒方式。" :
-                    "子组  " + diff.Preset.Setting.Group + "\n设置  " + diff.Preset.Setting.Setting) +
-                    "\n" + (restore == null ? "仅在管理员复核通过后写入。写前保存 .pow 和原值。" :
-                    "快照  " + restore.Id + (restore.Interrupted ? (diff.Device ? "\n已是原值时只验证恢复状态。" :
-                    "\n若上次恢复中断，可能需要重新激活当前计划。") : "")) +
-                    "\n差异指纹  " + review.Digest.Substring(0, 20) + trustNote);
+                RenderReview();
                 Find<Border>("Review").Visibility = Visibility.Visible;
-                notice = "尚未写入 · 请核对变更对象、供电范围和原值";
+                notice = Strings.Get("Review.NoticeNotWritten");
                 ShowPage();
                 Controls();
             }
-            catch (Exception) { CancelReview(); failed = true; notice = "无法验证设备或保存差异，请刷新后重试。"; ShowPage(); }
+            catch (Exception) { CancelReview(); failed = true; notice = Strings.Get("Review.NoticeVerifyFailed"); ShowPage(); }
         }
 
         private void CancelReview()
@@ -240,7 +251,7 @@ namespace PowerDesk.UI
             if (write && (review == null || machine.IsAdministrator != false || machine.ActivePlan == null ||
                 machine.ActivePlan.Id != review.Diff.Plan)) return;
             authorizing = true;
-            notice = "等待授权与核验…";
+            notice = Strings.Get("Notice.Authorizing");
             Controls();
             ShowPage();
             string message;
@@ -258,9 +269,9 @@ namespace PowerDesk.UI
                 {
                     requests = result.Value.Requests; requestsAt = DateTime.Now; message = null;
                 }
-                else message = "已回读核实 · " + (review != null && review.Restore != null ? "已恢复修改前的值" : "已应用，可在策略页回滚");
+                else message = Strings.Get(review != null && review.Restore != null ? "Notice.VerifiedRestore" : "Notice.VerifiedApply");
             }
-            catch (Exception) { message = "操作未确认，请刷新并核对快照。"; errorResult = true; }
+            catch (Exception) { message = Strings.Get("Notice.Unconfirmed"); errorResult = true; }
             authorizing = false;
             if (closed) { TryShutdown(); return; }
             CancelReview();
@@ -276,7 +287,7 @@ namespace PowerDesk.UI
             if (closed || inspecting || authorizing || exporting || review != null) return;
             Microsoft.Win32.SaveFileDialog dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "导出脱敏诊断报告", Filter = "Markdown (*.md)|*.md|JSON (*.json)|*.json",
+                Title = Strings.Get("Sleep.ExportDialogTitle"), Filter = "Markdown (*.md)|*.md|JSON (*.json)|*.json",
                 FileName = "PowerDesk-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), AddExtension = true,
                 OverwritePrompt = true
             };
@@ -287,7 +298,7 @@ namespace PowerDesk.UI
             }
             catch (Exception)
             {
-                failed = true; notice = "无法选择导出位置，请重试。";
+                failed = true; notice = Strings.Get("Notice.ExportDialogError");
                 if (!closed) ShowPage();
             }
         }
@@ -305,7 +316,7 @@ namespace PowerDesk.UI
             };
             exporting = true;
             failed = false;
-            notice = "正在生成脱敏报告…";
+            notice = Strings.Get("Notice.Exporting");
             Controls();
             ShowPage();
             try
@@ -314,9 +325,9 @@ namespace PowerDesk.UI
                 await Task.Run(() => data.Export(path, string.Equals(System.IO.Path.GetExtension(path),
                     ".json", StringComparison.OrdinalIgnoreCase)));
                 failed = false;
-                notice = "已导出脱敏报告 · 未采集的项目会单独标明";
+                notice = Strings.Get("Notice.Exported");
             }
-            catch (Exception) { failed = true; notice = "导出未完成。请检查格式、权限和脱敏结果。"; }
+            catch (Exception) { failed = true; notice = Strings.Get("Notice.ExportFailed"); }
             finally
             {
                 exporting = false;
@@ -325,15 +336,15 @@ namespace PowerDesk.UI
             }
         }
 
-        private static string Count(Array data) { return data == null ? "未知" : data.Length.ToString(); }
-        private static string Percent(double? value) { return value.HasValue ? value.Value.ToString("0.#") + "%" : "未知"; }
+        private static string Count(Array data) { return data == null ? Strings.Get("Common.Unknown") : data.Length.ToString(); }
+        private static string Percent(double? value) { return value.HasValue ? value.Value.ToString("0.#") + "%" : Strings.Get("Common.Unknown"); }
         private static string Duration(TimeSpan? time)
         {
-            return !time.HasValue ? "未知" : string.Format("{0}:{1:00}:{2:00}", (int)time.Value.TotalHours, time.Value.Minutes, time.Value.Seconds);
+            return !time.HasValue ? Strings.Get("Common.Unknown") : string.Format("{0}:{1:00}:{2:00}", (int)time.Value.TotalHours, time.Value.Minutes, time.Value.Seconds);
         }
         private static string Time(DateTimeOffset? stamp)
         {
-            return stamp.HasValue ? stamp.Value.ToLocalTime().ToString("MM-dd HH:mm") : "未知";
+            return stamp.HasValue ? stamp.Value.ToLocalTime().ToString("MM-dd HH:mm") : Strings.Get("Common.Unknown");
         }
 
         private void Metric(int index, string label, string value, string description)
@@ -356,17 +367,18 @@ namespace PowerDesk.UI
             bool unknown = (page > 0 && inspection == null) || (page == 3 && history == null) ||
                 (page == 0 && !machine.HasBattery.HasValue);
             bool loading = inspecting || (page == 0 && collecting);
-            string state = exporting ? "导出中" : authorizing ? "等待授权" : staleReview ? "预览过期" : review != null ? "待确认" :
-                pending && page > 1 ? "待恢复" : issue ? "需核对" : loading ? "读取中" : unsupported ? "不支持" :
-                unknown ? "未知" : needsAccess ? "需管理员授权" : page == 0 ? "实时监测" :
-                page == 3 ? "只读预览" : "已采集";
+            string state = Strings.Get(exporting ? "Badge.Exporting" : authorizing ? "Badge.Authorizing" :
+                staleReview ? "Badge.StaleReview" : review != null ? "Badge.PendingConfirm" :
+                pending && page > 1 ? "Badge.PendingRecovery" : issue ? "Badge.Check" : loading ? "Badge.Loading" :
+                unsupported ? "Badge.Unsupported" : unknown ? "Badge.Unknown" : needsAccess ? "Badge.NeedsAdmin" :
+                page == 0 ? "Badge.Live" : page == 3 ? "Badge.ReadOnlyPreview" : "Badge.Collected");
             bool warn = issue || needsAccess || review != null || authorizing;
             bool quiet = loading || unknown || unsupported;
             Find<Border>("StateBadge").Background = (Brush)Window.FindResource(quiet ? "Subtle" : warn ? "WarningFill" : "SuccessFill");
             Find<TextBlock>("PageState").Foreground = (Brush)Window.FindResource(quiet ? "Muted" : warn ? "Warning" : "Success");
             Set("PageState", state);
-            Set("Workflow", pending ? "待恢复 · 请核对快照" : authorizing ? "等待授权结果" : review != null ?
-                "Dry-Run · 尚未写入" : page == 0 ? "每 5 秒刷新" : "按需刷新");
+            Set("Workflow", Strings.Get(pending ? "Workflow.PendingRecovery" : authorizing ? "Workflow.Authorizing" :
+                review != null ? "Workflow.DryRun" : page == 0 ? "Workflow.Every5s" : "Workflow.OnDemand"));
             Find<TextBlock>("Workflow").Foreground = (Brush)Window.FindResource(pending ? "Warning" : "Success");
         }
 
@@ -375,7 +387,8 @@ namespace PowerDesk.UI
             Badge(page);
             if (page == 0)
             {
-                string[] labels = { "电池电量", "电池健康度", "循环次数", "电源计划" };
+                string[] labels = { Strings.Get("Overview.LabelCharge"), Strings.Get("Overview.LabelHealth"),
+                    Strings.Get("Overview.LabelCycles"), Strings.Get("Overview.LabelPlan") };
                 for (int i = 0; i < 4; i++)
                 {
                     Set("Label" + i, labels[i]);
@@ -386,49 +399,71 @@ namespace PowerDesk.UI
                 return;
             }
             Choices("Packs").Visibility = Visibility.Collapsed;
-            string status = "只读探测 · 未知";
+            string status = Strings.Get("Common.Unknown");
             if (page == 1)
             {
                 bool s3 = machine.SupportsModernStandby == false;
-                status = s3 ? "不支持现代待机，可查看系统睡眠与唤醒事件" :
-                    studyAt.HasValue ? "采集于 " + studyAt.Value.ToString("HH:mm:ss") + " · 橙色标记异常会话" : "可先查看系统事件，授权后分析待机掉电";
-                Metric(0, "睡眠会话", s3 ? "不支持" : sessions == null ? "待采集" : Count(sessions), s3 ? "仅查看事件" : "按开始时间倒序");
-                Metric(1, "异常掉电", sessions == null ? "未知" : sessions.Count(s => s.HighDrain).ToString(), "≥10 分钟 · ≥1%/时");
-                Metric(2, "深度省电不足", sessions == null ? "未知" : sessions.Count(s => s.LowDrips).ToString(), "DRIPS < 80%");
-                Metric(3, "系统事件", inspection == null ? "未知" : Count(inspection.Events), "最近 256 条内");
+                status = s3 ? Strings.Get("Sleep.StatusS3") :
+                    studyAt.HasValue ? Strings.Format("Sleep.StatusCollected", studyAt.Value.ToString("HH:mm:ss")) :
+                    Strings.Get("Sleep.StatusInitial");
+                Metric(0, Strings.Get("Sleep.MetricSessions"),
+                    s3 ? Strings.Get("Common.Unsupported") : sessions == null ? Strings.Get("Sleep.MetricSessionsPending") : Count(sessions),
+                    Strings.Get(s3 ? "Sleep.MetricSessionsS3" : "Sleep.MetricSessionsDesc"));
+                Metric(1, Strings.Get("Sleep.MetricHighDrain"),
+                    sessions == null ? Strings.Get("Common.Unknown") : sessions.Count(s => s.HighDrain).ToString(),
+                    Strings.Get("Sleep.MetricHighDrainDesc"));
+                Metric(2, Strings.Get("Sleep.MetricLowDrips"),
+                    sessions == null ? Strings.Get("Common.Unknown") : sessions.Count(s => s.LowDrips).ToString(),
+                    Strings.Get("Sleep.MetricLowDripsDesc"));
+                Metric(3, Strings.Get("Sleep.MetricEvents"),
+                    inspection == null ? Strings.Get("Common.Unknown") : Count(inspection.Events),
+                    Strings.Get("Sleep.MetricEventsDesc"));
             }
             else if (page == 2)
             {
                 WakeHistory wake = inspection == null ? null : inspection.Wake;
-                status = "上次唤醒 · " + (wake == null ? "未知" : wake.Count == 0 ? "系统未记录唤醒历史" :
-                    wake.Sources.Length == 0 ? "来源未知" : string.Join("  ·  ", wake.Sources.Select(Redactor.Label)));
-                Metric(0, "防睡请求", requests == null ? "待采集" : Count(requests),
-                    requestsAt.HasValue ? requestsAt.Value.ToString("HH:mm:ss") + " 采集" : "需要授权");
-                Metric(1, "阻止睡眠", requests == null ? "未知" : requests.Count(p => p.Kind == RequestKind.System).ToString(), "SYSTEM");
-                Metric(2, "阻止熄屏", requests == null ? "未知" : requests.Count(p => p.Kind == RequestKind.Display).ToString(), "DISPLAY");
-                Metric(3, "唤醒设备", inspection == null ? "未知" : Count(inspection.Devices.Armed), "已启用唤醒");
+                status = Strings.Format("Wake.StatusPrefix", wake == null ? Strings.Get("Common.Unknown") :
+                    wake.Count == 0 ? Strings.Get("Wake.StatusEmpty") :
+                    wake.Sources.Length == 0 ? Strings.Get("Wake.StatusSourceUnknown") :
+                    string.Join("  ·  ", wake.Sources.Select(Redactor.Label)));
+                Metric(0, Strings.Get("Wake.MetricRequests"),
+                    requests == null ? Strings.Get("Wake.MetricRequestsPending") : Count(requests),
+                    requestsAt.HasValue ? Strings.Format("Wake.MetricRequestsCollected", requestsAt.Value.ToString("HH:mm:ss")) :
+                    Strings.Get("Wake.MetricRequestsDesc"));
+                Metric(1, Strings.Get("Wake.MetricSystem"),
+                    requests == null ? Strings.Get("Common.Unknown") : requests.Count(p => p.Kind == RequestKind.System).ToString(), "SYSTEM");
+                Metric(2, Strings.Get("Wake.MetricDisplay"),
+                    requests == null ? Strings.Get("Common.Unknown") : requests.Count(p => p.Kind == RequestKind.Display).ToString(), "DISPLAY");
+                Metric(3, Strings.Get("Wake.MetricDevices"),
+                    inspection == null ? Strings.Get("Common.Unknown") : Count(inspection.Devices.Armed),
+                    Strings.Get("Wake.MetricDevicesDesc"));
             }
             else
             {
                 int selected = Choices("Plans").SelectedIndex;
                 PowerPlan plan = inspection == null || inspection.Plans == null || selected < 0 || selected >= inspection.Plans.Length ?
                     null : inspection.Plans[selected];
-                status = "当前激活 · " + (machine.ActivePlan == null ? "未知" : Redactor.Label(machine.ActivePlan.Name));
+                status = Strings.Format("Policy.StatusActive",
+                    machine.ActivePlan == null ? Strings.Get("Common.Unknown") : Redactor.Label(machine.ActivePlan.Name));
                 for (int i = 0; i < PolicySetting.All.Length; i++)
                 {
                     PolicySetting key = PolicySetting.All[i];
                     uint?[] values = inspection == null ? new uint?[2] : inspection.Indices(plan, key);
                     bool unavailable = key == PolicySetting.Network && machine.SupportsModernStandby == false;
-                    Metric(i, key.Name, unavailable ? "不支持" : key.Format(values[0]), unavailable ? "不支持" : "DC   " + key.Format(values[1]));
-                    string shortName = key == PolicySetting.Cpu ? "CPU 上限" : key == PolicySetting.Usb ? "USB 暂停" : key.Name;
-                    Set("Label" + i, shortName + " · AC");
-                    Find<TextBlock>("Label" + i).ToolTip = key.Name + " · 接通电源";
+                    Metric(i, key.Name, unavailable ? Strings.Get("Common.Unsupported") : key.Format(values[0]),
+                        unavailable ? Strings.Get("Common.Unsupported") : Strings.Format("Policy.DcPrefix", key.Format(values[1])));
+                    string shortName = key == PolicySetting.Cpu ? Strings.Get("Policy.LabelCpuShort") :
+                        key == PolicySetting.Usb ? Strings.Get("Policy.LabelUsbShort") :
+                        key == PolicySetting.Network ? Strings.Get("Policy.LabelNetworkShort") : key.Name;
+                    Set("Label" + i, Strings.Format("Policy.LabelAcSuffix", shortName));
+                    Find<TextBlock>("Label" + i).ToolTip = Strings.Format("Policy.LabelAcTooltip", key.Name);
                 }
             }
-            string line = notice ?? (inspecting ? "正在读取系统记录…" : status);
+            string line = notice ?? (inspecting ? Strings.Get("Notice.Inspecting") : status);
             Set("Battery", line);
             Find<TextBlock>("Battery").ToolTip = line;
-            Set("Updated", inspected.HasValue ? inspected.Value.ToString("HH:mm:ss") + " 读取" : "尚未刷新");
+            Set("Updated", inspected.HasValue ? Strings.Format("Common.ReadAt", inspected.Value.ToString("HH:mm:ss")) :
+                Strings.Get("Common.NotRefreshed"));
         }
 
         private void AddRow(string list, string text, bool warn = false)
@@ -471,19 +506,19 @@ namespace PowerDesk.UI
             SleepSession item = sessions != null && i >= 0 && i < sessions.Length ? sessions[i] : null;
             Rows("Offenders").Items.Clear();
             Rows("Events").Items.Clear();
-            if (item == null || item.Offenders.Count == 0) AddRow("Offenders", item == null ? "请选择睡眠会话" : "报告未提供活跃来源");
+            if (item == null || item.Offenders.Count == 0) AddRow("Offenders", Strings.Get(item == null ? "Sleep.OffendersSelect" : "Sleep.OffendersNone"));
             else
                 foreach (Offender o in item.Offenders.OrderByDescending(o => o.ActivePercent))
                     AddCells("Offenders", false, new[] { 47, 60, 0 }, Percent(o.ActivePercent), Duration(o.ActiveTime),
                         Redactor.OwnerLabel(o.Name) + "  ·  " + Redactor.Label(o.Type));
             PowerEvent[] log = inspection == null ? null : inspection.Events;
             bool match = item != null && item.Start.HasValue && item.End.HasValue;
-            Set("EventTitle", match ? "关联事件 · 前后 2 分钟" : "睡眠与唤醒事件");
+            Set("EventTitle", Strings.Get(match ? "Sleep.EventTitleMatched" : "Sleep.EventTitle"));
             if (log != null)
                 foreach (PowerEvent e in log)
                     if (!match || (e.Time - item.Start.Value).TotalMinutes >= -2 && (e.Time - item.End.Value).TotalMinutes <= 2)
                         AddCells("Events", false, new[] { 85, 0, 27 }, Time(e.Time), e.Summary, e.Id.ToString());
-            if (Rows("Events").Items.Count == 0) AddRow("Events", log == null ? "事件日志不可用" : "暂无匹配事件");
+            if (Rows("Events").Items.Count == 0) AddRow("Events", Strings.Get(log == null ? "Sleep.EventsUnavailable" : "Sleep.EventsNone"));
         }
 
         private string DeviceName(PowerDiff diff)
@@ -494,40 +529,50 @@ namespace PowerDesk.UI
 
         private static string State(ChangeRecord r)
         {
-            if (r.Interrupted) return "待恢复";
-            if (r.State == SnapshotState.Applied) return "已应用";
-            return r.State == SnapshotState.RolledBack ? "已回滚" : "未执行";
+            if (r.Interrupted) return Strings.Get("Snapshot.Pending");
+            if (r.State == SnapshotState.Applied) return Strings.Get("Snapshot.Applied");
+            return Strings.Get(r.State == SnapshotState.RolledBack ? "Snapshot.RolledBack" : "Snapshot.NotExecuted");
         }
 
-        private void UpdateLists()
+        private void UpdateLists() { RebuildLists(false); }
+
+        private void RebuildLists(bool preserveSelection)
         {
+            int oldTimeline = preserveSelection ? Rows("Timeline").SelectedIndex : 0;
+            int oldDevice = preserveSelection ? Rows("Devices").SelectedIndex : 0;
+            int oldPlan = preserveSelection ? Choices("Plans").SelectedIndex : -1;
+            int oldPreset = preserveSelection ? Choices("Presets").SelectedIndex : 0;
+            int oldHistory = preserveSelection ? Rows("History").SelectedIndex : -1;
+
             foreach (string list in new[] { "Timeline", "Devices", "Requests", "History" }) Rows(list).Items.Clear();
             if (sessions == null || sessions.Length == 0)
-                AddRow("Timeline", machine != null && machine.SupportsModernStandby == false ? "传统睡眠模式 · 请查看下方系统事件" :
-                    sessions == null ? "点击上方授权采集，查看各次待机的电量变化和深度省电比例。" : "报告里暂无睡眠会话。下次唤醒后可重新采集。");
+                AddRow("Timeline", machine != null && machine.SupportsModernStandby == false ? Strings.Get("Sleep.EmptyS3") :
+                    sessions == null ? Strings.Get("Sleep.EmptyNeedStudy") : Strings.Get("Sleep.EmptyNone"));
             else
             {
                 foreach (SleepSession s in sessions)
                 {
                     string end = s.Start.HasValue && s.End.HasValue && s.Start.Value.LocalDateTime.Date == s.End.Value.LocalDateTime.Date ?
                         s.End.Value.ToLocalTime().ToString("HH:mm") : Time(s.End);
-                    AddCells("Timeline", s.LowDrips || s.HighDrain, new[] { 168, 57, 124, 88, 0 },
+                    AddCells("Timeline", s.LowDrips || s.HighDrain, new[] { 154, 56, 114, 84, 0 },
                         Time(s.Start) + " → " + end, Duration(s.Duration),
-                        (s.EnergyChangeMWh.HasValue ? s.EnergyChangeMWh + " mWh" : "未知") + "  " +
+                        (s.EnergyChangeMWh.HasValue ? s.EnergyChangeMWh + " mWh" : Strings.Get("Common.Unknown")) + "  " +
                         Percent(s.EnergyChangePercent), "DRIPS " + Percent(s.DripsPercent),
-                        s.Type == "Modern Standby" ? "现代待机" : s.Type == "Sleep" ? "睡眠" : Redactor.Label(s.Type));
+                        s.Type == "Modern Standby" ? Strings.Get("Sleep.TypeModernStandby") :
+                        s.Type == "Sleep" ? Strings.Get("Sleep.TypeSleep") : Redactor.Label(s.Type));
                 }
-                Rows("Timeline").SelectedIndex = 0;
+                Rows("Timeline").SelectedIndex = preserveSelection && oldTimeline >= 0 && oldTimeline < sessions.Length ? oldTimeline : 0;
             }
             SleepDetails();
             if (requests == null || requests.Length == 0)
-                AddRow("Requests", requests == null ? "尚未采集。授权后可查看正在阻止睡眠或熄屏的来源。" : "采集时没有活动请求");
+                AddRow("Requests", Strings.Get(requests == null ? "Wake.RequestsEmptyNeed" : "Wake.RequestsEmptyNone"));
             else
                 foreach (PowerRequest p in requests)
                     AddCells("Requests", false, new[] { 164, 82, 0 },
                         p.Kind == RequestKind.PerformanceBoost ? "PERFBOOST" : p.Kind.ToString().ToUpperInvariant(),
-                        p.OwnerKind == RequestOwner.Process ? "进程" : p.OwnerKind == RequestOwner.Service ? "服务" :
-                        p.OwnerKind == RequestOwner.Driver ? "驱动" : "未知", Redactor.OwnerLabel(p.Owner));
+                        Strings.Get(p.OwnerKind == RequestOwner.Process ? "Wake.OwnerProcess" :
+                            p.OwnerKind == RequestOwner.Service ? "Wake.OwnerService" :
+                            p.OwnerKind == RequestOwner.Driver ? "Wake.OwnerDriver" : "Common.Unknown"), Redactor.OwnerLabel(p.Owner));
 
             devices.Clear(); disabled.Clear();
             if (inspection != null && inspection.Devices.Armed != null)
@@ -548,12 +593,12 @@ namespace PowerDesk.UI
                     if (label != name) { diff = null; interrupted = null; }
                     if (interrupted != null)
                     {
-                        AddCells("Devices", true, new[] { 76, 0 }, "待恢复", label + "   ·   " + State(interrupted));
+                        AddCells("Devices", true, new[] { 86, 0 }, Strings.Get("Wake.DevicePending"), label + "   ·   " + State(interrupted));
                         devices.Add(interrupted.Diff); disabled.Add(interrupted);
                     }
                     else
                     {
-                        AddCells("Devices", false, new[] { 76, 0 }, diff == null ? "仅查看" : "已启用", label);
+                        AddCells("Devices", false, new[] { 86, 0 }, Strings.Get(diff == null ? "Wake.DeviceViewOnly" : "Wake.DeviceArmed"), label);
                         devices.Add(diff); disabled.Add(null);
                     }
                 }
@@ -562,12 +607,13 @@ namespace PowerDesk.UI
                     {
                         string name = DeviceName(r.Diff);
                         if (name == null || inspection.Devices.Armed.Contains(name) || Redactor.HardwareLabel(name) != name) continue;
-                        AddCells("Devices", r.Interrupted, new[] { 76, 0 }, "已禁用", name + "   ·   " + State(r));
+                        AddCells("Devices", r.Interrupted, new[] { 86, 0 }, Strings.Get("Wake.DeviceDisabled"), name + "   ·   " + State(r));
                         devices.Add(r.Diff); disabled.Add(r);
                     }
             }
-            if (devices.Count == 0) AddRow("Devices", inspection == null || inspection.Devices.Armed == null ? "设备查询不可用" : "没有可唤醒设备");
-            else Rows("Devices").SelectedIndex = 0;
+            if (devices.Count == 0) AddRow("Devices", Strings.Get(inspection == null || inspection.Devices.Armed == null ?
+                "Wake.DevicesUnavailable" : "Wake.DevicesEmpty"));
+            else Rows("Devices").SelectedIndex = preserveSelection && oldDevice >= 0 && oldDevice < devices.Count ? oldDevice : 0;
 
             Choices("Plans").Items.Clear();
             Choices("Presets").Items.Clear();
@@ -576,22 +622,25 @@ namespace PowerDesk.UI
                 foreach (PowerPlan p in inspection.Plans)
                 {
                     bool active = inspection.Active != null && inspection.Active.Id == p.Id;
-                    Choices("Plans").Items.Add((active ? "当前   " : "") + Redactor.Label(p.Name) + "   ·   " + p.Id);
-                    if (active) Choices("Plans").SelectedIndex = Choices("Plans").Items.Count - 1;
+                    Choices("Plans").Items.Add((active ? Strings.Get("Policy.ActivePrefix") : "") + Redactor.Label(p.Name) + "   ·   " + p.Id);
+                    if (active && !preserveSelection) Choices("Plans").SelectedIndex = Choices("Plans").Items.Count - 1;
                 }
-                if (Choices("Plans").SelectedIndex < 0 && inspection.Plans.Length > 0) Choices("Plans").SelectedIndex = 0;
+                if (preserveSelection && oldPlan >= 0 && oldPlan < Choices("Plans").Items.Count) Choices("Plans").SelectedIndex = oldPlan;
+                else if (Choices("Plans").SelectedIndex < 0 && inspection.Plans.Length > 0) Choices("Plans").SelectedIndex = 0;
             }
             options = inspection == null ? new PowerDiff[0] : inspection.Options(false).ToArray();
             foreach (PowerDiff diff in options) Choices("Presets").Items.Add(diff.Preset.Title);
-            if (options.Length > 0) Choices("Presets").SelectedIndex = 0;
+            if (options.Length > 0)
+                Choices("Presets").SelectedIndex = preserveSelection && oldPreset >= 0 && oldPreset < options.Length ? oldPreset : 0;
             if (history == null || history.Length == 0)
-                AddRow("History", history == null ? "快照清单不可用" : "暂无快照。授权写入前将自动备份。");
+                AddRow("History", Strings.Get(history == null ? "Policy.HistoryUnavailable" : "Policy.HistoryEmpty"));
             else
             {
                 foreach (ChangeRecord r in history)
-                    AddCells("History", r.Interrupted, new[] { 63, 90, 0, 67 }, State(r), r.Created.ToLocalTime().ToString("MM-dd HH:mm"),
+                    AddCells("History", r.Interrupted, new[] { 82, 90, 0, 67 }, State(r), r.Created.ToLocalTime().ToString("MM-dd HH:mm"),
                         r.Diff.Describe(Redactor.HardwareLabel(DeviceName(r.Diff)), false), r.Id.ToString("N").Substring(0, 8));
-                Rows("History").SelectedIndex = Math.Max(0, Array.FindIndex(history, r => r.Interrupted));
+                Rows("History").SelectedIndex = preserveSelection && oldHistory >= 0 && oldHistory < history.Length ?
+                    oldHistory : Math.Max(0, Array.FindIndex(history, r => r.Interrupted));
             }
             Controls();
         }

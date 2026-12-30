@@ -9,7 +9,14 @@ $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($path))
 $flags = [Reflection.BindingFlags]'NonPublic,Public,Instance'
 $probe = [Activator]::CreateInstance($assembly.GetType('PowerDesk.Interop.WindowsPowerProbe', $true), $true)
 $type = $assembly.GetType('PowerDesk.UI.MainShell', $true)
+$stringsType = $assembly.GetType('PowerDesk.Core.Strings', $true)
+$langEnum = $assembly.GetType('PowerDesk.Core.AppLanguage', $true)
+$zhLang = [Enum]::Parse($langEnum, 'ZhCn')
+$enLang = [Enum]::Parse($langEnum, 'EnUs')
 $shell = [Activator]::CreateInstance($type, $flags, $null, [object[]]@($probe), $null)
+$type.GetField('PersistLanguage', $flags).SetValue($shell, $false)
+$setLang = $type.GetMethod('SetLanguage', $flags)
+$setLang.Invoke($shell, [object[]]@($zhLang, $false))
 $window = $type.GetField('Window', $flags).GetValue($shell)
 function Set-ShellField([string]$name, $value) {
     $type.GetField($name, $flags).SetValue($shell, $value)
@@ -35,6 +42,7 @@ function Get-Rendering([Windows.Size]$size, [double]$scale = 1.0) {
     $badge = $window.FindName('PageState')
     $sample = [Windows.Controls.TextBlock]::new()
     [Windows.Media.VisualTreeHelper]::SetRootDpi($sample,[Windows.DpiScale]::new($scale,$scale))
+    [Windows.Media.TextOptions]::SetTextFormattingMode($sample,[Windows.Media.TextOptions]::GetTextFormattingMode($badge))
     $sample.FontSize = $badge.FontSize
     $sample.FontFamily = $badge.FontFamily
     $sample.FontWeight = $badge.FontWeight
@@ -96,6 +104,7 @@ function Assert-PageFields([string]$page,[Windows.Size]$size,[string[]]$names) {
         if ($field -is [Windows.Controls.Button] -and $field.Content -is [string]) {
             $label = [Windows.Controls.TextBlock]::new()
             [Windows.Media.VisualTreeHelper]::SetRootDpi($label,[Windows.Media.VisualTreeHelper]::GetDpi($field))
+            [Windows.Media.TextOptions]::SetTextFormattingMode($label,[Windows.Media.TextOptions]::GetTextFormattingMode($field))
             $label.FontFamily = $field.FontFamily
             $label.FontSize = $field.FontSize
             $label.Text = $field.Content
@@ -114,7 +123,7 @@ function Assert-PageFields([string]$page,[Windows.Size]$size,[string[]]$names) {
 }
 function Assert-Layout([string]$scenario, [Windows.Size]$size) {
     $bounds = @{}
-    foreach ($name in 'Heading','PageState','Workflow','Refresh','Updated','Battery','Packs','Source','Highlight','Description','Health','Capacity',
+    foreach ($name in 'Heading','PageState','Workflow','LanguageToggle','Refresh','Updated','Battery','Packs','Source','Highlight','Description','Health','Capacity',
         'Cycles','Voltage','Scheme','Standby','TrendSummary','Plot','Collect','Day0','Day1','Day2','Duration0','Duration1',
         'Duration2','Energy0','Energy1','Energy2','NoUsage','ReportStatus','Privilege','Device','ActivePlan') {
         $field = $window.FindName($name)
@@ -220,8 +229,9 @@ try {
         Set-ShellField 'collected' ([datetime]::new(2026,4,30,18,0,0))
         $render.Invoke($shell,$null)
         $window.FindName('Updated').Text = '18:00:00 ' + [char]0x66F4 + [char]0x65B0
+        $zhDesktop = ([string][char]0x53F0) + [char]0x5F0F + [char]0x673A
         if (-not $present -and ($window.FindName('Collect').IsEnabled -or $window.FindName('DayRows').Visibility -ne 'Collapsed' -or
-            $window.FindName('Device').Text -ne 'Desktop' -or $window.FindName('Health').Text -match '\d')) { throw 'Unsafe desktop view' }
+            $window.FindName('Device').Text -notin 'Desktop',$zhDesktop -or $window.FindName('Health').Text -match '\d')) { throw 'Unsafe desktop view' }
         if ($scenario -eq 'multiple') {
             $selector = $window.FindName('Packs')
             if ($selector.Items.Count -ne 2 -or $window.FindName('Health').Text -ne '80%') { throw 'Missing first pack' }
@@ -367,7 +377,7 @@ try {
     Set-ShellField 'inspection' $fixture
     foreach ($field in 'studyAt','requestsAt','inspected') { Set-ShellField $field ([datetime]::new(2026,4,30,18,0,0)) }
     $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
-    $common = @('Heading','PageState','Workflow','Refresh','Updated','Source','Battery','Highlight','Description','Health','Capacity','Cycles','Voltage',
+    $common = @('Heading','PageState','Workflow','LanguageToggle','Refresh','Updated','Source','Battery','Highlight','Description','Health','Capacity','Cycles','Voltage',
         'Scheme','Standby','Label0','Label1','Label2','Label3','ActivePlan','Device','Privilege')
     $checks = @{
         Sleep = @('Study','Export','TimelineTitle','Timeline','TopTitle','Offenders','EventTitle','Events')
@@ -414,6 +424,48 @@ try {
         }
     }
     Write-Host '[PASS] WPF root DPI propagation, 125% and 150% layout, 4 pages plus review at 2 sizes'
+    # Goal 1: switch language to en-US via LanguageToggle and verify all 4 pages + Review at 2 sizes and 100%/125%/150% DPI
+    $window.FindName('LanguageToggle').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($window.FindName('NavSleepText').Text -cne 'Sleep Audit' -or
+        $window.FindName('RefreshLabel').Text -cne 'Refresh' -or
+        $window.FindName('Device').Text -cne 'Laptop') {
+        throw 'LanguageToggle did not switch UI to en-US'
+    }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    foreach ($tab in 'Overview','Sleep','Wake','Policy','Review') {
+        if ($tab -eq 'Review') {
+            if (-not $window.FindName('Preview').IsEnabled) { throw 'No eligible preset (en-US)' }
+            $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        } else {
+            $window.FindName($tab).IsChecked = $true
+            Set-Capability 'ActivePlan' $plan
+            Set-Capability 'Battery' $status
+            Set-Capability 'SupportsModernStandby' $true
+            $type.GetMethod('Render',$flags).Invoke($shell,$null)
+            $type.GetMethod('Controls',$flags).Invoke($shell,$null)
+        }
+        foreach ($size in $small,$large) {
+            foreach ($factor in 100,125,150) {
+                $image = Get-Rendering $size ($factor / 100.0)
+                if ($tab -eq 'Overview') {
+                    Assert-Layout 'en-US' $size
+                } else {
+                    Assert-PageFields ('en-' + $tab) $size ($common + $checks[$tab])
+                }
+            }
+        }
+    }
+    $zhSleep = ([string][char]0x7761) + [char]0x7720 + [char]0x5BA1 + [char]0x8BA1
+    $zhConfirm = ([string][char]0x786E) + [char]0x8BA4 + [char]0x5DEE + [char]0x5F02
+    $window.FindName('LanguageToggle').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($window.FindName('NavSleepText').Text -cne $zhSleep -or
+        !$window.FindName('ReviewTitle').Text.Contains($zhConfirm)) {
+        throw 'LanguageToggle did not switch UI and active review back to zh-CN'
+    }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $window.FindName('Policy').IsChecked = $true
+    $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Write-Host '[PASS] Goal 1: bilingual zh-CN/en-US toggle, active review refresh and zero-clip layout (2 sizes x 100/125/150% DPI)'
     $drift = New-Model 'Core.PowerPlan' @([guid]'11111111-1111-4111-8111-111111111111','Different')
     Set-Capability 'ActivePlan' $drift
     $type.GetMethod('Controls',$flags).Invoke($shell,$null)

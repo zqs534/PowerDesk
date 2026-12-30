@@ -120,7 +120,7 @@ namespace PowerDesk.Interop
         internal OperationResult<ProcessOutput> Run(ReadOnlyCommand command, int timeoutMs, int? codePage = null)
         {
             if (command == ReadOnlyCommand.BatteryXml || command == ReadOnlyCommand.SleepXml)
-                return OperationResult<ProcessOutput>.Fail(ErrorCode.InvalidInput, "请使用报告采集接口");
+                return OperationResult<ProcessOutput>.Fail(ErrorCode.InvalidInput, Strings.Get("Error.UseReportApi"));
             if (command >= ReadOnlyCommand.ActiveScheme && command <= ReadOnlyCommand.Schemes && !codePage.HasValue)
                 codePage = (int)GetOEMCP();
             return RunScoped(command, timeoutMs, codePage,
@@ -168,7 +168,7 @@ namespace PowerDesk.Interop
                     4096, FileOptions.DeleteOnClose | FileOptions.SequentialScan))
                 {
                     if (file.Length > 32 * 1024 * 1024)
-                        return OperationResult<ReadOnlyCollection<SleepSession>>.Fail(ErrorCode.OutputLimit, "睡眠报告过大");
+                        return OperationResult<ReadOnlyCollection<SleepSession>>.Fail(ErrorCode.OutputLimit, Strings.Get("Error.SleepReportTooLarge"));
                     using (TextReader reader = OpenReport(file))
                         return parser.Parse(reader);
                 }
@@ -199,20 +199,20 @@ namespace PowerDesk.Interop
             {
                 string path = Path.Combine(directory, "battery.xml");
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                    return OperationResult<BatteryReport>.Fail(ErrorCode.InvalidInput, "报告文件无效");
+                    return OperationResult<BatteryReport>.Fail(ErrorCode.InvalidInput, Strings.Get("Error.InvalidReportFile"));
                 using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None,
                     4096, FileOptions.DeleteOnClose | FileOptions.SequentialScan))
                 {
                     if (stream.Length > 16 * 1024 * 1024)
-                        return OperationResult<BatteryReport>.Fail(ErrorCode.OutputLimit, "报告过大");
+                        return OperationResult<BatteryReport>.Fail(ErrorCode.OutputLimit, Strings.Get("Error.ReportTooLarge"));
                     using (TextReader reader = OpenReport(stream))
                         return parser.Parse(reader);
                 }
             });
             if (result.Success) return result;
-            string reason = result.Error == ErrorCode.Timeout ? "采集超时，请重试" :
-                result.Error == ErrorCode.InvalidInput ? "电池报告不完整或格式不受支持" :
-                result.Error == ErrorCode.OutputLimit ? "电池报告超出大小限制" : "电池报告采集失败，请重试";
+            string reason = result.Error == ErrorCode.Timeout ? Strings.Get("Error.BatteryTimeout") :
+                result.Error == ErrorCode.InvalidInput ? Strings.Get("Error.BatteryInvalid") :
+                result.Error == ErrorCode.OutputLimit ? Strings.Get("Error.BatteryTooLarge") : Strings.Get("Overview.ReportFailed");
             return OperationResult<BatteryReport>.Fail(result.Error, Redactor.SafeText(reason));
         }
 
@@ -221,10 +221,10 @@ namespace PowerDesk.Interop
         {
             ProcessId = null;
             if (cancellation.IsCancellationRequested)
-                return OperationResult<T>.Fail(ErrorCode.Cancelled, "采集已取消");
+                return OperationResult<T>.Fail(ErrorCode.Cancelled, Strings.Get("Error.Cancelled"));
             ProcessStartInfo info = StartInfo(command);
             if (info == null || timeoutMs <= 0 || timeoutMs > 300000)
-                return OperationResult<T>.Fail(ErrorCode.InvalidInput, "无效的命令或超时");
+                return OperationResult<T>.Fail(ErrorCode.InvalidInput, Strings.Get("Error.InvalidCommand"));
             return RunScoped(info, timeoutMs, codePage, command == ReadOnlyCommand.BatteryXml ||
                 command == ReadOnlyCommand.SleepXml, consume);
         }
@@ -286,7 +286,7 @@ namespace PowerDesk.Interop
             }
             catch (Exception)
             {
-                return OperationResult<T>.Fail(ErrorCode.ProcessFailed, "进程执行、解码或临时文件清理失败");
+                return OperationResult<T>.Fail(ErrorCode.ProcessFailed, Strings.Get("Error.RunnerFailed"));
             }
         }
 
@@ -313,13 +313,13 @@ namespace PowerDesk.Interop
                     if (!exited) Stop(child);
                     bool drained = Task.WaitAll(new Task[] { stdout, stderr }, 3000);
                     if (cancellation.IsCancellationRequested)
-                        return OperationResult<ProcessOutput>.Fail(ErrorCode.Cancelled, "采集已取消");
+                        return OperationResult<ProcessOutput>.Fail(ErrorCode.Cancelled, Strings.Get("Error.Cancelled"));
                     if (!drained || !exited)
-                        return OperationResult<ProcessOutput>.Fail(ErrorCode.Timeout, "子进程或管道超时");
+                        return OperationResult<ProcessOutput>.Fail(ErrorCode.Timeout, Strings.Get("Error.ProcessTimeout"));
                     if (child.ExitCode != 0)
-                        return OperationResult<ProcessOutput>.Fail(ErrorCode.ProcessFailed, "子进程退出码 " + child.ExitCode);
+                        return OperationResult<ProcessOutput>.Fail(ErrorCode.ProcessFailed, Strings.Format("Error.ProcessExitCode", child.ExitCode));
                     if (stdout.Result == null || stderr.Result == null)
-                        return OperationResult<ProcessOutput>.Fail(ErrorCode.OutputLimit, "子进程输出过大");
+                        return OperationResult<ProcessOutput>.Fail(ErrorCode.OutputLimit, Strings.Get("Error.ProcessOutputLimit"));
                     // powercfg prints the temporary path. Never decode or forward that diagnostic.
                     if (discardText) return OperationResult<ProcessOutput>.Ok(new ProcessOutput("", ""));
                     return OperationResult<ProcessOutput>.Ok(new ProcessOutput(Decode(stdout.Result, codePage),

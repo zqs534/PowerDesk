@@ -17,7 +17,7 @@ namespace PowerDesk.UI
         private static readonly Typeface Face = new Typeface("Segoe UI, Microsoft YaHei UI");
         private CapacityPoint[] points = new CapacityPoint[0];
         private IEnumerable<CapacityPoint> source;
-        private string empty = "暂无容量历史";
+        private string empty = Strings.Get("Overview.ChartEmptyDefault");
         private Point[] positions = new Point[0];
 
         internal void Display(IEnumerable<CapacityPoint> samples, string emptyText)
@@ -44,7 +44,7 @@ namespace PowerDesk.UI
             CapacityPoint sample = points[index];
             string period = sample.Date.ToString("yyyy-MM-dd");
             if (sample.EndDate.HasValue && sample.EndDate.Value.Date != sample.Date)
-                period += " 至 " + sample.EndDate.Value.ToString("yyyy-MM-dd");
+                period += Strings.Get("Chart.To") + sample.EndDate.Value.ToString("yyyy-MM-dd");
             ToolTip = period + "  ·  " + sample.FullChargeCapacityMWh.ToString("N0") + " mWh";
         }
 

@@ -20,6 +20,7 @@ namespace PowerDesk.UI
         [STAThread]
         private static int Main(string[] args)
         {
+            Strings.Initialize();
             if (args.Length != 0) return ElevationBroker.Handle(args, Confirm);
             // Keep the dispatcher alive after the last window closes until an
             // in-flight battery report has released its process and scratch files.
@@ -32,16 +33,16 @@ namespace PowerDesk.UI
         {
             string safeName = item.Diff.Device ? Redactor.HardwareLabel(name) : null;
             if (item.Diff.Device && (string.IsNullOrEmpty(name) || safeName != name)) return false;
-            string locationNote = ChangeStore.RunningFromProtectedLocation() ? "" :
-                "\n注意：当前正从便携或用户可写目录运行。如需管理员目录保护，请使用安装版部署至 Program Files。";
-            return MessageBox.Show((restore ? "确认恢复此快照？" : "确认执行以下更改？") +
-                "\n\n" + item.Diff.Describe(safeName ?? "未知", restore) + "\n计划  " + item.Diff.Plan +
-                "\n差异指纹  " + (restore ? item.Fingerprint : item.Diff.Fingerprint).Substring(0, 20) +
-                "\n快照  " + item.Id + "\n备份 SHA-256  " + item.BackupHash + locationNote +
-                "\n\n" + (item.Interrupted ? (item.Diff.Device ? "若已恢复原值，仅核对并完成恢复记录。" :
-                    "已是原值时不会重写设置。若上次恢复中断，将重新激活当前计划。") :
-                    "请与普通窗口的差异逐项核对。任何不一致都应取消。"),
-                "PowerDesk · 管理员复核", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+            string locationNote = ChangeStore.RunningFromProtectedLocation() ? "" : Strings.Get("Confirm.PortableNote");
+            return MessageBox.Show(Strings.Get(restore ? "Confirm.RestoreHeading" : "Confirm.ApplyHeading") +
+                "\n\n" + item.Diff.Describe(safeName ?? Strings.Get("Common.Unknown"), restore) +
+                Strings.Format("Confirm.Plan", item.Diff.Plan) +
+                Strings.Format("Confirm.Fingerprint", (restore ? item.Fingerprint : item.Diff.Fingerprint).Substring(0, 20)) +
+                Strings.Format("Confirm.Snapshot", item.Id) +
+                Strings.Format("Confirm.BackupHash", item.BackupHash) + locationNote +
+                "\n\n" + (item.Interrupted ? Strings.Get(item.Diff.Device ? "Confirm.InterruptedDevice" : "Confirm.InterruptedSetting") :
+                    Strings.Get("Confirm.Normal")),
+                Strings.Get("Confirm.Title"), MessageBoxButton.YesNo, MessageBoxImage.Warning,
                 MessageBoxResult.No) == MessageBoxResult.Yes;
         }
     }
@@ -52,6 +53,7 @@ namespace PowerDesk.UI
         private readonly DispatcherTimer timer = new DispatcherTimer();
         private readonly RadioButton[] pages;
         internal readonly Window Window;
+        internal bool PersistLanguage = true;
         private MachineCapabilities machine = MachineCapabilities.Pending();
         private readonly CapacityChart chart = new CapacityChart();
         private BatteryInfo[] live = new BatteryInfo[0], packs = new BatteryInfo[0];
@@ -71,6 +73,10 @@ namespace PowerDesk.UI
                 Find<RadioButton>("Wake"), Find<RadioButton>("Policy") };
             foreach (RadioButton page in pages) page.Checked += delegate { CancelReview(); Refresh(); };
             Find<Button>("Refresh").Click += delegate { failed = false; notice = null; Refresh(); InspectAsync(); };
+            Find<Button>("LanguageToggle").Click += delegate
+            {
+                SetLanguage(Strings.Current == AppLanguage.ZhCn ? AppLanguage.EnUs : AppLanguage.ZhCn, PersistLanguage);
+            };
             WireActions();
             Find<Grid>("Plot").Children.Add(chart);
             Find<Button>("Collect").Click += delegate { CollectAsync(); };
@@ -81,7 +87,7 @@ namespace PowerDesk.UI
             Window.Activated += delegate { Refresh(); };
             Window.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
             {
-                if (authorizing) { e.Cancel = true; notice = "请先完成或取消授权。"; ShowPage(); }
+                if (authorizing) { e.Cancel = true; notice = Strings.Get("Review.ClosingWhileAuthorizing"); ShowPage(); }
             };
             Window.Closed += delegate
             {
@@ -91,8 +97,86 @@ namespace PowerDesk.UI
                 CancelReview();
                 TryShutdown();
             };
-            Set("Updated", "正在读取");
-            Refresh();
+            Set("Updated", Strings.Get("Common.Reading"));
+            ApplyLanguage();
+        }
+
+        internal void SetLanguage(AppLanguage language, bool persist)
+        {
+            Strings.SetLanguage(language, persist);
+            if (!closed) ApplyLanguage();
+        }
+
+        private void ApplyLanguage()
+        {
+            string version = typeof(MainShell).Assembly.GetName().Version.ToString(3);
+            Window.Title = Strings.Get("App.Title");
+            Set("BrandSubtitle", Strings.Get("App.BrandSubtitle"));
+            Set("FooterVersion", Strings.Format("App.FooterVersion", version));
+            Button toggle = Find<Button>("LanguageToggle");
+            toggle.Content = Strings.Get("App.LangToggle");
+            toggle.ToolTip = Strings.Get("App.LangToggleTooltip");
+            Find<Button>("Refresh").ToolTip = Strings.Get("Common.RefreshTooltip");
+            System.Windows.Automation.AutomationProperties.SetName(Find<Button>("Refresh"), Strings.Get("Common.Refresh"));
+
+            string[] navKeys = { "Nav.Overview", "Nav.Sleep", "Nav.Wake", "Nav.Policy" };
+            string[] navTextNames = { "NavOverviewText", "NavSleepText", "NavWakeText", "NavPolicyText" };
+            string[] navTooltips = { "Nav.OverviewTooltip", "Nav.SleepTooltip", "Nav.WakeTooltip", "Nav.PolicyTooltip" };
+            for (int i = 0; i < pages.Length; ++i)
+            {
+                string label = Strings.Get(navKeys[i]);
+                Set(navTextNames[i], label);
+                System.Windows.Automation.AutomationProperties.SetName(pages[i], label);
+                pages[i].ToolTip = Strings.Get(navTooltips[i]);
+            }
+
+            Set("TrendTitle", Strings.Get("Overview.TrendTitle"));
+            Set("UsageTitle", Strings.Get("Overview.UsageTitle"));
+            Set("UsageSubtitle", Strings.Get("Overview.UsageSubtitle"));
+            Set("TimelineTitle", Strings.Get("Sleep.TimelineTitle"));
+            Set("TopTitle", Strings.Get("Sleep.TopTitle"));
+            Find<TextBlock>("TopTitle").ToolTip = Strings.Get("Sleep.TopTooltip");
+            Set("RequestTitle", Strings.Get("Wake.RequestsTitle"));
+            Set("DevicesTitle", Strings.Get("Wake.DevicesTitle"));
+            Set("PlanTitle", Strings.Get("Policy.PlanTitle"));
+            Set("PresetTitle", Strings.Get("Policy.PresetTitle"));
+            Set("HistoryTitle", Strings.Get("Policy.HistoryTitle"));
+            Set("ReviewHint", Strings.Get("Review.Hint"));
+            Set("StatusPrivilegeLabel", Strings.Get("Status.PrivilegeLabel"));
+            Set("StatusDeviceLabel", Strings.Get("Status.DeviceLabel"));
+            Set("StatusPlanLabel", Strings.Get("Status.PlanLabel"));
+            Find<TextBlock>("Device").ToolTip = Strings.Get("Status.DeviceTooltip");
+
+            System.Windows.Automation.AutomationProperties.SetName(Find<ComboBox>("Packs"), Strings.Get("Overview.PackSelector"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ListBox>("Timeline"), Strings.Get("Sleep.TimelineName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ListBox>("Offenders"), Strings.Get("Sleep.OffendersName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ListBox>("Events"), Strings.Get("Sleep.EventsName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ListBox>("Requests"), Strings.Get("Wake.RequestsName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ListBox>("Devices"), Strings.Get("Wake.DevicesName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ComboBox>("Plans"), Strings.Get("Policy.PlansName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ComboBox>("Presets"), Strings.Get("Policy.PresetsName"));
+            System.Windows.Automation.AutomationProperties.SetName(Find<ListBox>("History"), Strings.Get("Policy.HistoryName"));
+
+            Find<Button>("DisableWake").Content = Strings.Get("Wake.DisableButton");
+            Find<Button>("EnableWake").Content = Strings.Get("Wake.EnableButton");
+            Find<Button>("Preview").Content = Strings.Get("Policy.PreviewButton");
+            Find<Button>("Rollback").Content = Strings.Get("Policy.RollbackButton");
+            Find<Button>("Cancel").Content = Strings.Get("Review.Cancel");
+
+            ComboBox packSelector = Find<ComboBox>("Packs");
+            int packIndex = packSelector.SelectedIndex;
+            if (packSelector.Items.Count > 0)
+            {
+                packSelector.Items.Clear();
+                for (int i = 0; i < packs.Length; ++i) packSelector.Items.Add(Strings.Format("Overview.PackItem", i + 1));
+                if (packIndex >= 0 && packIndex < packSelector.Items.Count) packSelector.SelectedIndex = packIndex;
+            }
+
+            if (review != null) RenderReview();
+            RebuildLists(true);
+            chart.ToolTip = null;
+            Render();
+            Controls();
         }
 
         private T Find<T>(string name) where T : FrameworkElement { return (T)Window.FindName(name); }
@@ -146,7 +230,7 @@ namespace PowerDesk.UI
                 error = null;
                 attempted = false;
             }
-            Set("Updated", DateTime.Now.ToString("HH:mm:ss") + " 更新");
+            Set("Updated", Strings.Format("Common.UpdatedAt", DateTime.Now.ToString("HH:mm:ss")));
             Render();
             Controls();
             if (!Window.IsLoaded || machine.HasBattery == false) return;
@@ -193,7 +277,7 @@ namespace PowerDesk.UI
                 }
                 else error = result.Message;
             }
-            catch (Exception) { if (version == generation) error = "电池报告采集失败，请重试"; }
+            catch (Exception) { if (version == generation) error = Strings.Get("Overview.ReportFailed"); }
             finally
             {
                 collecting = false;
@@ -220,13 +304,15 @@ namespace PowerDesk.UI
         {
             bool absent = machine.HasBattery == false;
             bool? ac = machine.Battery.OnAc;
-            Set("Source", !ac.HasValue ? "供电未知" : ac.Value ? "交流电源" :
-                machine.HasBattery == true ? "电池供电" : "未接入交流电源");
-            Set("Privilege", machine.Privilege);
-            Set("Device", machine.MachineType);
-            Set("Standby", "现代待机 · " + (!machine.SupportsModernStandby.HasValue ? "未知" :
-                machine.SupportsModernStandby.Value ? "支持" : "不支持"));
-            string plan = machine.ActivePlan == null ? "未知" : Redactor.SafeText(machine.ActivePlan.Name);
+            Set("Source", !ac.HasValue ? Strings.Get("Source.Unknown") : ac.Value ? Strings.Get("Source.Ac") :
+                machine.HasBattery == true ? Strings.Get("Source.Battery") : Strings.Get("Source.NoAc"));
+            Set("Privilege", Strings.Get(machine.IsAdministrator.HasValue ?
+                (machine.IsAdministrator.Value ? "Privilege.Admin" : "Privilege.Standard") : "Privilege.Unknown"));
+            Set("Device", Strings.Get(machine.HasBattery.HasValue ?
+                (machine.HasBattery.Value ? "Device.Laptop" : "Device.Desktop") : "Device.Unknown"));
+            Set("Standby", Strings.Format("Overview.StandbyPrefix", Strings.Get(!machine.SupportsModernStandby.HasValue ?
+                "Common.Unknown" : machine.SupportsModernStandby.Value ? "Overview.StandbyYes" : "Overview.StandbyNo")));
+            string plan = machine.ActivePlan == null ? Strings.Get("Common.Unknown") : Redactor.SafeText(machine.ActivePlan.Name);
             Set("Scheme", plan);
             Set("ActivePlan", plan);
             Find<TextBlock>("Scheme").ToolTip = Find<TextBlock>("ActivePlan").ToolTip = plan;
@@ -236,24 +322,26 @@ namespace PowerDesk.UI
             if (selector.Items.Count != packs.Length)
             {
                 selector.Items.Clear();
-                for (int i = 0; i < packs.Length; ++i) selector.Items.Add("电池 " + (i + 1));
+                for (int i = 0; i < packs.Length; ++i) selector.Items.Add(Strings.Format("Overview.PackItem", i + 1));
                 if (packs.Length > 0) selector.SelectedIndex = 0;
             }
             selector.Visibility = packs.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
             ShowPack();
             BatteryReport visible = absent ? null : report;
             int count = visible == null ? 0 : visible.History.Count;
-            Set("TrendSummary", (packs.Length > 1 ? "整机 · " : "") + "近 30 天  ·  按区间起始日  ·  " + count + " 个采样点");
-            chart.Display(visible == null ? null : visible.History, absent ? "未检测到电池" :
-                collecting ? "正在采集容量历史…" : "暂无满充容量记录");
+            Set("TrendSummary", Strings.Format("Overview.TrendSummary",
+                packs.Length > 1 ? Strings.Get("Overview.TrendWholeSystem") : "", count));
+            chart.Display(visible == null ? null : visible.History, absent ? Strings.Get("Overview.ChartAbsent") :
+                collecting ? Strings.Get("Overview.ChartLoading") : Strings.Get("Overview.ChartEmpty"));
             ShowDays(visible, absent);
 
             Button collect = Find<Button>("Collect");
             collect.IsEnabled = !absent && !collecting;
-            collect.Content = collecting ? "采集中…" : "重新采集电池报告";
-            string stamp = collected.HasValue ? "采集于 " + collected.Value.ToString("MM-dd HH:mm:ss") : "尚未采集";
-            Set("ReportStatus", absent ? "未检测到系统电池，无需采集报告" : collecting ? "正在采集电池报告…" :
-                error == null ? stamp : Redactor.SafeText(error) + (collected.HasValue ? " · 上次" + stamp : ""));
+            collect.Content = Strings.Get(collecting ? "Overview.Collecting" : "Overview.Collect");
+            string stamp = collected.HasValue ? Strings.Format("Overview.CollectedAt", collected.Value.ToString("MM-dd HH:mm:ss")) :
+                Strings.Get("Overview.NotCollected");
+            Set("ReportStatus", absent ? Strings.Get("Overview.ReportAbsent") : collecting ? Strings.Get("Overview.ReportCollecting") :
+                error == null ? stamp : Redactor.SafeText(error) + (collected.HasValue ? " · " + stamp : ""));
             ShowPage();
         }
 
@@ -262,37 +350,43 @@ namespace PowerDesk.UI
             int index = Find<ComboBox>("Packs").SelectedIndex;
             BatteryInfo pack = index < 0 || index >= packs.Length ? new BatteryInfo() : packs[index];
             bool absent = machine.HasBattery == false;
-            string identity = (pack.Name == null ? "电池名称未知" : Redactor.SafeText(pack.Name)) +
-                "  ·  " + (pack.Manufacturer == null ? "厂商未知" : Redactor.SafeText(pack.Manufacturer));
-            Set("Battery", absent ? "未检测到系统电池" : identity);
+            string identity = (pack.Name == null ? Strings.Get("Overview.BatteryNameUnknown") : Redactor.SafeText(pack.Name)) +
+                "  ·  " + (pack.Manufacturer == null ? Strings.Get("Overview.VendorUnknown") : Redactor.SafeText(pack.Manufacturer));
+            Set("Battery", absent ? Strings.Get("Overview.BatteryAbsent") : identity);
             int? percent = packs.Length > 1 ? pack.Percent : machine.Battery.Percent ?? pack.Percent;
-            Set("Highlight", absent ? "无电池" : percent.HasValue ? percent + "%" : "未知");
-            string unknown = absent || pack.RelativeCapacity ? "不支持" : "未知";
-            string direction = pack.PowerMW > 0 ? "充电 " : pack.PowerMW < 0 ? "放电 " : "实时功率 ";
-            Set("Description", pack.PowerMW.HasValue ? direction + Math.Abs(pack.PowerMW.Value) + " mW" : "功率" + unknown);
+            Set("Highlight", absent ? Strings.Get("Overview.NoBattery") : percent.HasValue ? percent + "%" : Strings.Get("Common.Unknown"));
+            string unknown = Strings.Get(absent || pack.RelativeCapacity ? "Common.Unsupported" : "Common.Unknown");
+            Set("Description", pack.PowerMW.HasValue ?
+                Strings.Format(pack.PowerMW > 0 ? "Overview.PowerCharging" : pack.PowerMW < 0 ?
+                    "Overview.PowerDischarging" : "Overview.PowerLive", Math.Abs(pack.PowerMW.Value)) :
+                Strings.Format("Overview.PowerFallback", unknown));
             Set("Health", pack.HealthPercent.HasValue ? pack.HealthPercent.Value.ToString("0.#") + "%" : unknown);
             Set("Capacity", pack.FullChargeCapacityMWh.HasValue || pack.DesignCapacityMWh.HasValue ?
-                (pack.FullChargeCapacityMWh.HasValue ? pack.FullChargeCapacityMWh.ToString() : "未知") + " / " +
-                (pack.DesignCapacityMWh.HasValue ? pack.DesignCapacityMWh.ToString() : "未知") + " mWh" : "满充 / 设计容量" + unknown);
-            Find<TextBlock>("Capacity").ToolTip = "满充容量 / 设计容量";
-            Set("Cycles", absent ? "不支持" : pack.CycleCount.HasValue ? pack.CycleCount.ToString() : "未知");
-            Find<TextBlock>("Cycles").ToolTip = "未提供有效计数或驱动返回 0 时显示未知";
-            Set("Voltage", pack.VoltageMV.HasValue ? "电压 " + pack.VoltageMV + " mV" : absent ? "电压不支持" : "电压未知");
+                Strings.Format("Overview.CapacityPair",
+                    pack.FullChargeCapacityMWh.HasValue ? pack.FullChargeCapacityMWh.ToString() : Strings.Get("Common.Unknown"),
+                    pack.DesignCapacityMWh.HasValue ? pack.DesignCapacityMWh.ToString() : Strings.Get("Common.Unknown")) :
+                Strings.Format("Overview.CapacityFallback", unknown));
+            Find<TextBlock>("Capacity").ToolTip = Strings.Get("Overview.CapacityTooltip");
+            Set("Cycles", absent ? Strings.Get("Common.Unsupported") : pack.CycleCount.HasValue ? pack.CycleCount.ToString() : Strings.Get("Common.Unknown"));
+            Find<TextBlock>("Cycles").ToolTip = Strings.Get("Overview.CyclesTooltip");
+            Set("Voltage", pack.VoltageMV.HasValue ? Strings.Format("Overview.VoltageValue", pack.VoltageMV) :
+                Strings.Get(absent ? "Overview.VoltageUnsupported" : "Overview.VoltageUnknown"));
         }
 
         private void ShowDays(BatteryReport data, bool absent)
         {
             int count = data == null ? 0 : data.Usage.Count;
             Find<UniformGrid>("DayRows").Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            Set("NoUsage", count > 0 ? "" : absent ? "此设备无电池使用记录" : "暂无每日使用记录");
+            Set("NoUsage", count > 0 ? "" : Strings.Get(absent ? "Overview.NoUsageAbsent" : "Overview.NoUsageEmpty"));
             for (int i = 0; i < 3; ++i)
             {
                 DailyUsage day = i >= count ? null : data.Usage[count - 1 - i];
-                Set("Day" + i, day == null ? "" : day.Date.ToString("MM月dd日"));
-                Set("Duration" + i, day == null ? "" : !day.ActiveOnBattery.HasValue ? "时长未知" :
-                    string.Format("{0} 小时 {1} 分钟", (int)day.ActiveOnBattery.Value.TotalHours, day.ActiveOnBattery.Value.Minutes));
-                Set("Energy" + i, day == null ? "" : !day.DischargeMWh.HasValue ? "耗电未知" :
-                    day.DischargeMWh.Value.ToString("N0") + " mWh");
+                Set("Day" + i, day == null ? "" : day.Date.ToString(Strings.Get("Overview.DayFormat"),
+                    System.Globalization.CultureInfo.InvariantCulture));
+                Set("Duration" + i, day == null ? "" : !day.ActiveOnBattery.HasValue ? Strings.Get("Overview.DurationUnknown") :
+                    Strings.Format("Overview.DurationFormat", (int)day.ActiveOnBattery.Value.TotalHours, day.ActiveOnBattery.Value.Minutes));
+                Set("Energy" + i, day == null ? "" : !day.DischargeMWh.HasValue ? Strings.Get("Overview.EnergyUnknown") :
+                    day.DischargeMWh.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " mWh");
             }
         }
     }
