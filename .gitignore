@@ -1,0 +1,6 @@
+/dist/
+/artifacts/
+/.fixtures-*/
+/.build-*/
+*.user
+*.suo

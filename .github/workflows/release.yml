@@ -1,0 +1,44 @@
+name: Verify tagged Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.ref_type == 'tag' && github.event.deleted == false
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Read the triggering revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, test and verify packages under a standard token
+        id: verify
+        shell: powershell
+        run: .\.github\scripts\Start-Checks.ps1
+      - name: Keep the verification log and synthetic previews
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PowerDesk-checks
+          path: |
+            artifacts/ci.txt
+            artifacts/*Preview*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Save portable executable, installer and hashes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PowerDesk-${{ github.ref_name }}-Windows
+          path: |
+            dist/PowerDesk.exe
+            ${{ steps.verify.outputs.setup }}
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

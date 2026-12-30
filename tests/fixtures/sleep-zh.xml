@@ -1,0 +1,10 @@
+<SleepStudyReport>
+  <Sessions>
+    <Session Type="现代待机" StartTime="2026-04-29T22:00:00+08:00" DurationInUs="3600000000">
+      <EnergyChangeMWh>-600</EnergyChangeMWh><EnergyChangePercent>-1.2%</EnergyChangePercent>
+      <DripsPercent>76.5%</DripsPercent>
+      <Offenders><Offender Name="音频" Type="设备" ActiveTime="00:09:00" ActivePercent="15%"/></Offenders>
+    </Session>
+    <SleepSession Type="睡眠" StartTime="2026-04-28T22:00:00+08:00" DRIPS="104" />
+  </Sessions>
+</SleepStudyReport>

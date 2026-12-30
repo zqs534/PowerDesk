@@ -1,0 +1,3 @@
+<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012">
+  <SystemInformation><ComputerName>LAB-SECRET</ComputerName></SystemInformation>
+  <Batteries><Battery><Id>C:\Users\DemoPrivate\Temp\OriginalDocument.xml</Id><CycleCount>12

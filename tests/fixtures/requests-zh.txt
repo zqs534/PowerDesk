@@ -1,0 +1,15 @@
+DISPLAY:
+[进程] 电影.exe
+播放中
+SYSTEM：
+[驱动程序] 音频
+AWAYMODE:
+无。
+执行:
+[服务] 同步
+PERFBOOST:
+无
+旧的内核调用程序：
+[驱动程序] 旧的内核调用程序
+ACTIVELOCKSCREEN:
+无。

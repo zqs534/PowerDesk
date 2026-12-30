@@ -1,0 +1,3 @@
+USB Keyboard
+HID-compliant mouse
+Network Adapter (002)

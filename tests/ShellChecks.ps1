@@ -1,0 +1,554 @@
+# Run under Windows PowerShell (STA / .NET Framework), without opening a window.
+[CmdletBinding()]
+param([switch]$Preview, [switch]$Live)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework
+$path = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\PowerDesk.exe'
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($path))
+$flags = [Reflection.BindingFlags]'NonPublic,Public,Instance'
+$probe = [Activator]::CreateInstance($assembly.GetType('PowerDesk.Interop.WindowsPowerProbe', $true), $true)
+$type = $assembly.GetType('PowerDesk.UI.MainShell', $true)
+$shell = [Activator]::CreateInstance($type, $flags, $null, [object[]]@($probe), $null)
+$window = $type.GetField('Window', $flags).GetValue($shell)
+function Set-ShellField([string]$name, $value) {
+    $type.GetField($name, $flags).SetValue($shell, $value)
+}
+function Set-Capability([string]$name, $value) {
+    $machine = $type.GetField('machine', $flags).GetValue($shell)
+    $machine.GetType().GetProperty($name).SetValue($machine, $value)
+}
+function Reset-VisualMeasure([Windows.Media.Visual]$visual) {
+    if ($visual -is [Windows.UIElement]) { $visual.InvalidateMeasure(); $visual.InvalidateVisual() }
+    for ($n=0; $n -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($visual); $n++) {
+        Reset-VisualMeasure ([Windows.Media.VisualTreeHelper]::GetChild($visual,$n))
+    }
+}
+function Get-Rendering([Windows.Size]$size, [double]$scale = 1.0) {
+    # Update WPF layout DPI before measuring. Merely enlarging a 96-DPI bitmap
+    # cannot test per-monitor font rounding or reflow.
+    [Windows.Media.VisualTreeHelper]::SetRootDpi($view,[Windows.DpiScale]::new($scale,$scale))
+    Reset-VisualMeasure $view
+    $view.Measure($size)
+    $view.Arrange([Windows.Rect]::new($size))
+    $view.UpdateLayout()
+    $badge = $window.FindName('PageState')
+    $sample = [Windows.Controls.TextBlock]::new()
+    [Windows.Media.VisualTreeHelper]::SetRootDpi($sample,[Windows.DpiScale]::new($scale,$scale))
+    $sample.FontSize = $badge.FontSize
+    $sample.FontFamily = $badge.FontFamily
+    $sample.FontWeight = $badge.FontWeight
+    $sample.Text = $badge.Text
+    $sample.Measure([Windows.Size]::new(1000,1000))
+    if ($sample.DesiredSize.Width -gt $badge.ActualWidth+1 -or $badge.ActualWidth+17 -gt $badge.Parent.ActualWidth) {
+        throw 'Page state text cropped by previous badge size'
+    }
+    if ([Math]::Abs([Windows.Media.VisualTreeHelper]::GetDpi($badge).DpiScaleX - $scale) -gt 0.0001) {
+        throw 'Layout DPI did not propagate to the badge'
+    }
+    $w = [int][Math]::Ceiling($size.Width*$scale)
+    $h = [int][Math]::Ceiling($size.Height*$scale)
+    $image = [Windows.Media.Imaging.RenderTargetBitmap]::new($w,$h,96*$scale,96*$scale,[Windows.Media.PixelFormats]::Pbgra32)
+    $image.Render($view)
+    return $image
+}
+function Save-Rendering($image, [string]$fileName) {
+    $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($image))
+    $artifacts = Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts'
+    [IO.Directory]::CreateDirectory($artifacts) | Out-Null
+    $file = [IO.File]::Create((Join-Path $artifacts $fileName))
+    try { $encoder.Save($file) } finally { $file.Dispose() }
+}
+function New-Model([string]$kind, [object[]]$values = @()) {
+    return [Activator]::CreateInstance($assembly.GetType("PowerDesk.$kind",$true),$flags,$null,$values,$null)
+}
+function Set-ModelField($model,[string]$field,$value) {
+    $model.GetType().GetField($field,$flags).SetValue($model,$value)
+}
+function Assert-PageFields([string]$page,[Windows.Size]$size,[string[]]$names) {
+    $boxes = @{}
+    foreach ($name in $names) {
+        $field = $window.FindName($name)
+        if ($field.Visibility -ne 'Visible' -or $field.ActualHeight -le 0 -or $field.ActualWidth -le 0) { throw "Hidden $page $name" }
+        $box = $field.TransformToAncestor($view).TransformBounds([Windows.Rect]::new($field.RenderSize))
+        if ($box.Left -lt -1 -or $box.Right -gt $size.Width+1 -or $box.Top -lt -1 -or $box.Bottom -gt $size.Height+1) {
+            throw "Offscreen $page $name"
+        }
+        if ($field -is [Windows.Controls.TextBlock]) {
+            $edge = $field.ContentEnd.GetCharacterRect([Windows.Documents.LogicalDirection]::Backward)
+            if ($name -match '^Label[0-3]$' -and $field.DesiredSize.Width -gt $field.Parent.ActualWidth+1) {
+                throw "Metric wider than card in $page $name"
+            }
+            if (-not $field.Text -or $edge.X -gt $field.ActualWidth+1 -or $edge.Bottom -gt $field.ActualHeight+1) {
+                throw "Clipped text in $page $name (DPI $([Windows.Media.VisualTreeHelper]::GetDpi($field).DpiScaleX), $edge vs $($field.RenderSize))"
+            }
+        }
+        if ($field -is [Windows.Controls.ListBox] -and ($field.Items.Count -eq 0 -or $field.ActualHeight -lt 22)) {
+            throw "Empty data or row clipped in $page $name"
+        }
+        if ($field -is [Windows.Controls.ListBox]) {
+            $last = $field.ItemContainerGenerator.ContainerFromIndex($field.Items.Count-1)
+            if (-not $last -or $last.TransformToAncestor($field).TransformBounds([Windows.Rect]::new($last.RenderSize)).Bottom -gt $field.ActualHeight+1) {
+                throw "Fixture rows clipped in $page $name"
+            }
+        }
+        if ($field -is [Windows.Controls.Button] -and $field.Content -is [string]) {
+            $label = [Windows.Controls.TextBlock]::new()
+            [Windows.Media.VisualTreeHelper]::SetRootDpi($label,[Windows.Media.VisualTreeHelper]::GetDpi($field))
+            $label.FontFamily = $field.FontFamily
+            $label.FontSize = $field.FontSize
+            $label.Text = $field.Content
+            $label.Measure([Windows.Size]::new(1000,1000))
+            if ($label.DesiredSize.Width + $field.Padding.Left + $field.Padding.Right -gt $field.ActualWidth+1 -or
+                $label.DesiredSize.Height + $field.Padding.Top + $field.Padding.Bottom -gt $field.ActualHeight+1) {
+                throw "Button text clipped in $page $name"
+            }
+        }
+        $box.Inflate(-0.5,-0.5)
+        foreach ($other in $boxes.Keys) {
+            if ($boxes[$other].IntersectsWith($box)) { throw "Overlap $page $name $other" }
+        }
+        $boxes[$name] = $box
+    }
+}
+function Assert-Layout([string]$scenario, [Windows.Size]$size) {
+    $bounds = @{}
+    foreach ($name in 'Heading','PageState','Workflow','Refresh','Updated','Battery','Packs','Source','Highlight','Description','Health','Capacity',
+        'Cycles','Voltage','Scheme','Standby','TrendSummary','Plot','Collect','Day0','Day1','Day2','Duration0','Duration1',
+        'Duration2','Energy0','Energy1','Energy2','NoUsage','ReportStatus','Privilege','Device','ActivePlan') {
+        $field = $window.FindName($name)
+        if ($field.Visibility -ne 'Visible') { continue }
+        if ($field -is [Windows.Controls.TextBlock]) {
+            if (-not $field.Text) { continue }
+            $edge = $field.ContentEnd.GetCharacterRect([Windows.Documents.LogicalDirection]::Backward)
+            if ($edge.X -gt $field.ActualWidth + 1 -or $edge.Bottom -gt $field.ActualHeight + 1) {
+                throw "Clipped text in $scenario/$name (DPI $([Windows.Media.VisualTreeHelper]::GetDpi($field).DpiScaleX), $edge vs $($field.RenderSize))"
+            }
+        }
+        $box = $field.TransformToAncestor($view).TransformBounds([Windows.Rect]::new($field.RenderSize))
+        if ($box.Left -lt -1 -or $box.Right -gt $size.Width + 1 -or $box.Top -lt -1 -or
+            $box.Bottom -gt $size.Height + 1 -or $box.Width -le 0 -or $box.Height -le 0) {
+            throw "Out of bounds in $scenario/$name"
+        }
+        $box.Inflate(-0.5,-0.5)
+        foreach ($other in $bounds.Keys) {
+            if ($box.IntersectsWith($bounds[$other])) { throw "Overlap in $scenario/$name and $other" }
+        }
+        $bounds[$name] = $box
+    }
+    $chart = $window.FindName('Plot').Children[0]
+    $drawing = [Windows.Media.VisualTreeHelper]::GetDrawing($chart)
+    $labels = @()
+    foreach ($item in $drawing.Children) {
+        # WPF may wrap a formatted label in a group of glyphs for font fallback.
+        if ($item -isnot [Windows.Media.GlyphRunDrawing] -and $item -isnot [Windows.Media.DrawingGroup]) { continue }
+        $box = $item.Bounds
+        if ($box.Left -lt -1 -or $box.Right -gt $chart.ActualWidth + 1 -or $box.Top -lt -1 -or $box.Bottom -gt $chart.ActualHeight + 1) {
+            throw "Chart label clipped in $scenario"
+        }
+        foreach ($other in $labels) {
+            $intersection = [Windows.Rect]::Intersect($other, $box)
+            if ($intersection.Width -gt 1 -and $intersection.Height -gt 1) { throw "Chart label overlap in $scenario" }
+        }
+        $labels += $box
+    }
+    $minimum = if ($scenario -in 'single','multiple','win11') { 3 } else { 1 }
+    if ($labels.Count -lt $minimum) { throw "Missing chart labels in $scenario" }
+}
+try {
+    $view = $window.Content
+    $licenseStream = $assembly.GetManifestResourceStream('PowerDesk.LICENSE')
+    if (!$licenseStream) { throw 'The portable executable is missing the license notice' }
+    $licenseReader = [IO.StreamReader]::new($licenseStream,[Text.Encoding]::UTF8)
+    try { $licenseText = $licenseReader.ReadToEnd() } finally { $licenseReader.Dispose() }
+    $sourceLicense = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'LICENSE'))
+    if ($licenseText -cne $sourceLicense -or !$licenseText.StartsWith('MIT License')) { throw 'Portable license mismatch' }
+    $xamlReader = [IO.StreamReader]::new($assembly.GetManifestResourceStream('PowerDesk.MainWindow.xaml'),[Text.Encoding]::UTF8)
+    try { $packagedLayout = $xamlReader.ReadToEnd() } finally { $xamlReader.Dispose() }
+    if (!$packagedLayout.Contains(('v'+$assembly.GetName().Version.ToString(3)+'"'))) { throw 'Visual version mismatch' }
+    Write-Host '[PASS] Portable MIT license equals repository notice, embedded UI version matches the assembly'
+    $initialMachine = $type.GetField('machine',$flags).GetValue($shell)
+    if ($null -ne $initialMachine.IsAdministrator -or $null -ne $initialMachine.HasBattery -or
+        $null -ne $initialMachine.ActivePlan -or $window.FindName('Approve').IsEnabled) {
+        throw 'Shell construction probed the local computer before the dispatcher started'
+    }
+    Set-Capability 'IsAdministrator' $false
+    $headings = @()
+    foreach ($tab in 'Sleep','Wake','Policy','Overview') {
+        $button = $window.FindName($tab)
+        $button.IsChecked = $true
+        $heading = $window.FindName('Heading').Text
+        if (-not $heading -or $heading -ne [Windows.Automation.AutomationProperties]::GetName($button) -or
+            $headings -contains $heading) { throw "Navigation failed for $tab" }
+        $headings += $heading
+        foreach ($size in @([Windows.Size]::new(790,555), [Windows.Size]::new(982,626))) {
+            $view.Measure($size)
+            $view.Arrange([Windows.Rect]::new($size))
+            $view.UpdateLayout()
+            foreach ($control in 'Source','Battery','Standby','Scheme','Highlight','Description','Privilege','Device','ActivePlan') {
+                $field = $window.FindName($control)
+                if (-not $field.Text -or $field.ActualWidth -le 0 -or $field.ActualHeight -le 0) {
+                    throw "Empty or hidden field $control in $tab"
+                }
+            }
+        }
+    }
+    Write-Host '[PASS] Embedded WPF shell, 4 pages, 2 sizes and status fields (offscreen)'
+    if (![object]::ReferenceEquals($initialMachine,$type.GetField('machine',$flags).GetValue($shell))) {
+        throw 'Hidden navigation replaced the injected fixture with a live machine probe'
+    }
+    Write-Host '[PASS] Offscreen startup and tab changes never run a synchronous host probe'
+    $parser = [Activator]::CreateInstance($assembly.GetType('PowerDesk.Parsers.BatteryReportParser'))
+    $statusType = $assembly.GetType('PowerDesk.Core.BatteryStatus')
+    $small = [Windows.Size]::new(790,555)
+    $large = [Windows.Size]::new(982,626)
+    $planId = [guid]'381b4222-f694-41f0-9685-ff5bb260df2e'
+    $plan = New-Model 'Core.PowerPlan' @($planId,'Balanced')
+    Set-Capability 'ActivePlan' $plan
+    Set-Capability 'SupportsModernStandby' $true
+    $render = $type.GetMethod('Render',$flags)
+    foreach ($scenario in 'desktop','missing','single','multiple','win11') {
+        $present = $scenario -ne 'desktop'
+        $source = if ($present) { $scenario } else { 'win11' }
+        $reader = [IO.File]::OpenText((Join-Path $PSScriptRoot "fixtures\$source.xml"))
+        try { $report = $parser.Parse($reader) } finally { $reader.Dispose() }
+        if (-not $report.Success) { throw "Cannot prepare $scenario" }
+        $status = $statusType.GetConstructors()[0].Invoke([object[]]@($present,$true,$false,85,$null))
+        Set-Capability 'Battery' $status
+        Set-ShellField 'report' $report.Value
+        Set-ShellField 'collected' ([datetime]::new(2026,4,30,18,0,0))
+        $render.Invoke($shell,$null)
+        $window.FindName('Updated').Text = '18:00:00 ' + [char]0x66F4 + [char]0x65B0
+        if (-not $present -and ($window.FindName('Collect').IsEnabled -or $window.FindName('DayRows').Visibility -ne 'Collapsed' -or
+            $window.FindName('Device').Text -ne 'Desktop' -or $window.FindName('Health').Text -match '\d')) { throw 'Unsafe desktop view' }
+        if ($scenario -eq 'multiple') {
+            $selector = $window.FindName('Packs')
+            if ($selector.Items.Count -ne 2 -or $window.FindName('Health').Text -ne '80%') { throw 'Missing first pack' }
+            $selector.SelectedIndex = 1
+            if ($window.FindName('Health').Text -ne '95%') { throw 'Missing second pack' }
+        }
+        foreach ($size in $small,$large) {
+            $image = Get-Rendering $size
+            Assert-Layout $scenario $size
+            if ($Preview -and -not $Live -and $scenario -eq 'win11') {
+                $name = if ($size.Width -eq 790) { 'ShellPreview-small.png' } else { 'ShellPreview.png' }
+                Save-Rendering $image $name
+            }
+            if ($scenario -eq 'win11') {
+                foreach ($factor in 125,150) {
+                    $image = Get-Rendering $size ($factor / 100.0)
+                    Assert-Layout $scenario $size
+                    $suffix = if ($size.Width -eq 790) { '-small' } else { '' }
+                    if ($Preview -and -not $Live) { Save-Rendering $image ("ShellPreview$suffix-$factor.png") }
+                }
+            }
+        }
+    }
+    Write-Host '[PASS] 2A: desktop, empty history, one point, multi-pack selection and usage in both sizes'
+    $chart = $window.FindName('Plot').Children[0]
+    $points = $chart.GetType().GetField('points',$flags)
+    $knownPoints = $points.GetValue($chart)
+    $chart.ToolTip = 'hover fixture'
+    for ($n=0; $n -lt 12; $n++) { $render.Invoke($shell,$null) }
+    if ($chart.ToolTip -ne 'hover fixture' -or ![object]::ReferenceEquals($knownPoints, $points.GetValue($chart))) {
+        throw 'Unchanged telemetry cleared the chart hover or rebuilt its history'
+    }
+    $chart.ToolTip = $null
+    Write-Host '[PASS] Unchanged history and hover persist over repeated telemetry updates'
+    $fixture = New-Model 'Interop.PowerInspection'
+    $planList = [Array]::CreateInstance($plan.GetType(),1)
+    $planList[0] = $plan
+    Set-ModelField $fixture 'Active' $plan
+    Set-ModelField $fixture 'Plans' $planList
+    Set-ModelField $fixture 'ListVerified' $true
+    $static = [Reflection.BindingFlags]'NonPublic,Static'
+    $settings = $assembly.GetType('PowerDesk.Core.PolicySetting').GetField('All',$static).GetValue($null)
+    $values = $fixture.GetType().GetField('Values',$flags).GetValue($fixture)
+    foreach ($index in 0..3) {
+        $acdc = [Nullable[uint32][]]@(@(1,100,1,1)[$index],@(1,100,1,2)[$index])
+        $values.Add($settings[$index],$acdc)
+    }
+    $powerParser = New-Model 'Parsers.PowerRequestsParser'
+    $sleepParser = New-Model 'Parsers.SleepStudyParser'
+    $inventory = New-Model 'Interop.DeviceInventory'
+    foreach ($file in 'sleep-en.xml','requests-en.txt','wake-en.txt','devices-en.txt') {
+        $reader = [IO.File]::OpenText((Join-Path $PSScriptRoot "fixtures\$file"))
+        try {
+            if ($file -eq 'sleep-en.xml') {
+                $sleepRows = $sleepParser.Parse($reader).Value
+                $set = [Array]::CreateInstance($assembly.GetType('PowerDesk.Core.SleepSession'),$sleepRows.Count)
+                $sleepRows.CopyTo($set,0)
+                Set-ShellField 'sessions' $set
+            } elseif ($file -eq 'requests-en.txt') {
+                $req = $powerParser.Parse($reader).Value
+                $set = [Array]::CreateInstance($assembly.GetType('PowerDesk.Core.PowerRequest'),$req.Count)
+                $req.CopyTo($set,0)
+                Set-ShellField 'requests' $set
+            } elseif ($file -eq 'wake-en.txt') { Set-ModelField $fixture 'Wake' $powerParser.ParseLastWake($reader).Value }
+            else {
+                $names = $powerParser.ParseDevices($reader).Value
+                foreach ($key in 'Armed','Programmable','All') { Set-ModelField $inventory $key $names }
+            }
+        } finally { $reader.Dispose() }
+    }
+    Set-ModelField $fixture 'Devices' $inventory
+    $events = [Array]::CreateInstance($assembly.GetType('PowerDesk.Core.PowerEvent'),3)
+    foreach ($index in 0..2) {
+        $e = New-Model 'Core.PowerEvent'
+        $e.Time = $sleepRows[0].End.AddMinutes(-$index)
+        $e.Id = @(1,107,507)[$index]
+        $events[$index] = $e
+    }
+    Set-ModelField $fixture 'Events' $events
+    $diagnostics = New-Model 'Safety.Diagnostics'
+    foreach ($property in 'Sessions','Requests','Batteries','Wake','Armed','Events') {
+        $payload = $null
+        if ($property -eq 'Batteries') { $payload = $type.GetField('packs',$flags).GetValue($shell) }
+        elseif ($property -eq 'Armed') { $payload = $names }
+        elseif ($property -eq 'Events') { $payload = $events }
+        elseif ($property -eq 'Wake') { $payload = $fixture.GetType().GetField('Wake',$flags).GetValue($fixture) }
+        else { $payload = $type.GetField($property.ToLowerInvariant(),$flags).GetValue($shell) }
+        $diagnostics.GetType().GetProperty($property,$flags).SetValue($diagnostics,$payload)
+    }
+    $exportMethod = $diagnostics.GetType().GetMethod('Export',$flags)
+    $reportFolder = Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts'
+    [IO.Directory]::CreateDirectory($reportFolder) | Out-Null
+    foreach ($format in 'md','json') {
+        $samplePath = [IO.Path]::Combine($reportFolder, ('FixtureDiagnostic.' + $format))
+        $exportMethod.Invoke($diagnostics,[object[]]@($samplePath,($format -eq 'json')))
+        $share = [IO.File]::ReadAllText($samplePath)
+        if ($share -match 'Keyboard|Audio|Stream.exe|HID-PRIVATE|PrivateVendor|HarddiskVolume|<SleepStudy|PD-80') {
+            throw 'Raw source in report'
+        }
+        if ($format -eq 'json') {
+            $doc = ConvertFrom-Json -InputObject $share
+            if ($doc.batteries[0].healthPct -ne 90 -or $doc.sessions[0].dripsPct -ne 75 -or
+                $doc.requests.Count -ne 4 -or $doc.offenders.Count -ne 4 -or $doc.events.Count -ne 3 -or
+                $doc.lastWake[0].sourceCount -ne 1 -or $doc.armed.Count -ne 3) { throw 'Incomplete JSON report' }
+        } elseif ($share -notmatch 'dripsPct' -or $share -notmatch 'Source-1') { throw 'Incomplete Markdown report' }
+    }
+    Write-Host '[PASS] Integrated diagnostic exports, JSON round trip, Markdown sections and redaction'
+    $save = $type.GetMethod('SaveReportAsync',$flags)
+    if (!$save) { throw 'Diagnostic writing still runs synchronously on the UI thread' }
+    $oldContext = [Threading.SynchronizationContext]::Current
+    $pump = [Windows.Threading.DispatcherFrame]::new()
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $timer = [Windows.Threading.DispatcherTimer]::new()
+    $timer.Interval = [TimeSpan]::FromMilliseconds(20)
+    $jsonPath = [IO.Path]::Combine($reportFolder,'FixtureDiagnostic.json')
+    $expected = [IO.File]::ReadAllText($jsonPath)
+    try {
+        [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+        Set-ShellField 'inspection' $fixture
+        $saving = $save.Invoke($shell,[object[]]@($jsonPath))
+        $duplicate = $save.Invoke($shell,[object[]]@($jsonPath))
+        if ($saving.IsCompleted -or !$duplicate.IsCompleted -or $window.FindName('Export').IsEnabled -or
+            $window.FindName('Refresh').IsEnabled) { throw 'Export did not enter exclusive background mode' }
+        $timer.add_Tick({ if ($saving.IsCompleted -or $watch.Elapsed.TotalSeconds -gt 10) { $pump.Continue = $false } })
+        $timer.Start()
+        [Windows.Threading.Dispatcher]::PushFrame($pump)
+        if (!$saving.IsCompleted -or $saving.IsFaulted -or $type.GetField('failed',$flags).GetValue($shell) -or
+            !$window.FindName('Export').IsEnabled -or !$window.FindName('Refresh').IsEnabled -or
+            [IO.File]::ReadAllText($jsonPath) -cne $expected) { throw 'Export did not finish cleanly' }
+    } finally {
+        $timer.Stop()
+        [Threading.SynchronizationContext]::SetSynchronizationContext($oldContext)
+    }
+    Write-Host '[PASS] Dispatcher remains available during export, concurrent save rejected and JSON verified'
+    $preset = $assembly.GetType('PowerDesk.Core.Preset').GetField('All',$static).GetValue($null)[0]
+    $change = New-Model 'Core.PowerDiff' @($planId,$preset,[uint32]100,$null)
+    $recordType = $assembly.GetType('PowerDesk.Core.ChangeRecord')
+    $records = [Array]::CreateInstance($recordType,1)
+    $state = [Enum]::Parse($assembly.GetType('PowerDesk.Core.SnapshotState'),'RolledBack')
+    $records[0] = New-Model 'Core.ChangeRecord' @([guid]'12345678-1234-4123-8123-0123456789ab',
+        [DateTimeOffset]::Parse('2026-04-30T07:00:00Z').UtcDateTime,$change,('A'*64),$state)
+    Set-ShellField 'history' $records
+    Set-ShellField 'inspection' $fixture
+    foreach ($field in 'studyAt','requestsAt','inspected') { Set-ShellField $field ([datetime]::new(2026,4,30,18,0,0)) }
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $common = @('Heading','PageState','Workflow','Refresh','Updated','Source','Battery','Highlight','Description','Health','Capacity','Cycles','Voltage',
+        'Scheme','Standby','Label0','Label1','Label2','Label3','ActivePlan','Device','Privilege')
+    $checks = @{
+        Sleep = @('Study','Export','TimelineTitle','Timeline','TopTitle','Offenders','EventTitle','Events')
+        Wake = @('RequestsButton','RequestTitle','Requests','DevicesTitle','Devices','EnableWake','DisableWake')
+        Policy = @('PlanTitle','Plans','PresetTitle','Presets','Preview','Scope','HistoryTitle','History','Rollback')
+        Review = @('ReviewTitle','Diff','ReviewDetail','Approve','Cancel')
+    }
+    foreach ($tab in 'Sleep','Wake','Policy','Review') {
+        if ($tab -eq 'Review') {
+            if (-not $window.FindName('Preview').IsEnabled) { throw 'No eligible preset' }
+            $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        } else {
+            $window.FindName($tab).IsChecked = $true
+            Set-Capability 'ActivePlan' $plan
+            Set-Capability 'Battery' $status
+            Set-Capability 'SupportsModernStandby' $true
+            $type.GetMethod('Render',$flags).Invoke($shell,$null)
+            $type.GetMethod('Controls',$flags).Invoke($shell,$null)
+        }
+        if ($tab -eq 'Sleep') {
+            if ($window.FindName('Offenders').Items.Count -ne 3 -or $window.FindName('Events').Items.Count -ne 3) { throw 'No session detail' }
+            $window.FindName('Timeline').SelectedIndex = 1
+            if ($window.FindName('Offenders').Items.Count -ne 1) { throw 'Stale selection' }
+            $window.FindName('Timeline').SelectedIndex = 0
+        }
+        if ($tab -eq 'Wake' -and (-not $window.FindName('DisableWake').IsEnabled -or $window.FindName('EnableWake').IsEnabled)) {
+            throw 'Unsafe wake controls'
+        }
+        foreach ($size in $small,$large) {
+            $image = Get-Rendering $size
+            Assert-PageFields $tab $size ($common + $checks[$tab])
+            if ($Preview -and -not $Live) {
+                $suffix = if ($size.Width -eq 790) { '-small.png' } else { '.png' }
+                Save-Rendering $image ($tab + 'Preview' + $suffix)
+            }
+            foreach ($factor in 125,150) {
+                $image = Get-Rendering $size ($factor / 100.0)
+                Assert-PageFields $tab $size ($common + $checks[$tab])
+                $suffix = if ($size.Width -eq 790) { '-small' } else { '' }
+                if ($Preview -and -not $Live) {
+                    Save-Rendering $image ($tab + 'Preview' + $suffix + "-$factor.png")
+                }
+            }
+        }
+    }
+    Write-Host '[PASS] WPF root DPI propagation, 125% and 150% layout, 4 pages plus review at 2 sizes'
+    $drift = New-Model 'Core.PowerPlan' @([guid]'11111111-1111-4111-8111-111111111111','Different')
+    Set-Capability 'ActivePlan' $drift
+    $type.GetMethod('Controls',$flags).Invoke($shell,$null)
+    if ($window.FindName('Approve').IsEnabled -or -not $window.FindName('Cancel').IsEnabled) {
+        throw 'Stale preview still offers authorization'
+    }
+    Set-Capability 'ActivePlan' $plan
+    $type.GetMethod('Controls',$flags).Invoke($shell,$null)
+    if ($window.FindName('Approve').IsEnabled) { throw 'Reverted plan revived a stale preview' }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($window.FindName('Review').Visibility -ne 'Collapsed') { throw 'Review was not cancelled' }
+    $window.FindName('Overview').IsChecked = $true
+    Write-Host '[PASS] 2B/2C: populated audit, wake, policy and Dry-Run layout at both sizes, selection and cancel'
+    for ($i=0; $i -lt 5; $i++) {
+        foreach ($tab in 'Policy','Wake','Sleep','Overview') {
+            $window.FindName($tab).IsChecked = $true
+            if ($window.FindName('Review').Visibility -ne 'Collapsed' -or
+                $window.FindName('Heading').Text -ne [Windows.Automation.AutomationProperties]::GetName($window.FindName($tab))) {
+                throw 'Stale page after rapid navigation'
+            }
+        }
+    }
+    Write-Host '[PASS] Preview drift is terminal, repeated page changes cannot restore a stale approval'
+    $window.FindName('Wake').IsChecked = $true
+    $disable = $window.FindName('DisableWake')
+    $enable = $window.FindName('EnableWake')
+    $devices = $window.FindName('Devices')
+    $devices.SelectedIndex = 0
+    if (!$disable.IsEnabled -or $enable.IsEnabled) { throw 'Armed device has the wrong action' }
+    $disable.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($window.FindName('Review').Visibility -ne 'Visible' -or !$window.FindName('Diff').Text.Contains($names[0]) -or
+        !$window.FindName('Approve').IsEnabled -or $disable.IsEnabled) { throw 'No locked device preview' }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $deviceKey = $inventory.GetType().GetMethod('Key',$static).Invoke($null,[object[]]@($names[0]))
+    $recovery = [Array]::CreateInstance($recordType,1)
+    $applied = [Enum]::Parse($assembly.GetType('PowerDesk.Core.SnapshotState'),'Applied')
+    $recovery[0] = New-Model 'Core.ChangeRecord' @([guid]'42345678-1234-4123-8123-0123456789ab',
+        [DateTimeOffset]::Parse('2026-04-30T07:00:00Z').UtcDateTime,$change,('C'*64),$applied)
+    Set-ShellField 'history' $recovery
+    $cpuValues = $values[$settings[1]]
+    $cpuValues[1] = [uint32]61
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    if ($window.FindName('Rollback').IsEnabled -or $window.FindName('Preview').IsEnabled -or
+        !$window.FindName('Rollback').ToolTip) { throw 'A third value offered policy rollback' }
+    $cpuValues[1] = [uint32]80
+    $type.GetMethod('Controls',$flags).Invoke($shell,$null)
+    if (!$window.FindName('Rollback').IsEnabled) { throw 'Target value refused policy rollback' }
+    $cpuValues[1] = [uint32]100
+    Set-ModelField $inventory 'Armed' ([string[]]@($names[1],$names[2]))
+    foreach ($id in $planId,$drift.Id) {
+        $wakeDiff = New-Model 'Core.PowerDiff' @($id,$null,[uint32]1,$deviceKey)
+        $recovery[0] = New-Model 'Core.ChangeRecord' @([guid]'22345678-1234-4123-8123-0123456789ab',
+            [DateTimeOffset]::Parse('2026-04-30T07:00:00Z').UtcDateTime,$wakeDiff,('B'*64),$applied)
+        Set-ShellField 'history' $recovery
+        $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+        $devices.SelectedIndex = 2
+        if ($id -ne $planId) {
+            if ($enable.IsEnabled -or $disable.IsEnabled) { throw 'Wake restore offered on a different active plan' }
+            continue
+        }
+        if ($disable.IsEnabled -or !$enable.IsEnabled) { throw 'No recoverable device' }
+        $enable.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        if (!$window.FindName('ReviewDetail').Text.Contains('22345678-1234-4123-8123-0123456789ab') -or
+            !$window.FindName('Approve').IsEnabled) { throw 'Wrong device snapshot selected' }
+        $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    }
+    Set-ShellField 'history' $records
+    Set-ModelField $inventory 'Armed' $names
+    Write-Host '[PASS] Device disable and restore previews, cancelled without UAC, active-plan mismatch blocked'
+    $longName = 'HID test ' + ('keyboard ' * 14) + 'end'
+    $names[0] = $longName
+    $req[1].Owner = $longName
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $image = Get-Rendering $small
+    foreach ($key in 'Devices','Requests') {
+        $rowIndex = if ($key -eq 'Devices') { 0 } else { 1 }
+        $row = $window.FindName($key).Items[$rowIndex]
+        $last = $row.Children[$row.Children.Count-1]
+        if (-not $row.ToolTip.Contains($longName) -or $last.TextTrimming -ne 'CharacterEllipsis' -or
+            $last.ActualWidth -le 0 -or $last.ActualWidth -gt $row.ActualWidth) { throw "Unsafe long name in $key" }
+    }
+    Set-ModelField $fixture 'Events' $null
+    $window.FindName('Sleep').IsChecked = $true
+    Set-Capability 'SupportsModernStandby' $false
+    Set-ShellField 'sessions' $null
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $render.Invoke($shell,$null)
+    $image = Get-Rendering $small
+    if ($window.FindName('Study').IsEnabled -or $window.FindName('Events').Items.Count -ne 1 -or
+        -not $window.FindName('Events').Items[0].Text) { throw 'No fallback for unavailable events or S3' }
+    $window.FindName('Overview').IsChecked = $true
+    Write-Host '[PASS] Long device and driver ellipsis with full tooltip, S3 and unavailable event log states'
+    if ($Live) {
+        $liveMachine = $initialMachine.GetType().GetMethod('Detect').Invoke($null,[object[]]@($probe))
+        $type.GetMethod('ApplyMachine',$flags).Invoke($shell,[object[]]@($liveMachine))
+        $liveProbe = [Activator]::CreateInstance($assembly.GetType('PowerDesk.Interop.WmiBatteryProbe'),$true)
+        $packs = $liveProbe.GetType().GetMethod('Read',$flags,$null,[type[]]@([Nullable[bool]]),$null).Invoke($liveProbe,[object[]]@($true))
+        if (-not $packs.Success) { throw 'Live WMI unavailable' }
+        Set-ShellField 'live' $packs.Value
+        Set-ShellField 'report' $null
+        Set-ShellField 'collected' $null
+        $render.Invoke($shell,$null)
+        $button = $window.FindName('Collect')
+        $priorContext = [Threading.SynchronizationContext]::Current
+        $priorTemp = $env:TEMP
+        $priorTmp = $env:TMP
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $frame = [Windows.Threading.DispatcherFrame]::new()
+        $poll = [Windows.Threading.DispatcherTimer]::new()
+        $poll.Interval = [timespan]::FromMilliseconds(40)
+        $poll.add_Tick({ if ($button.IsEnabled -or $clock.Elapsed.TotalSeconds -gt 40) { $frame.Continue = $false } })
+        try {
+            $env:TEMP = [IO.Path]::GetDirectoryName($path)
+            $env:TMP = $env:TEMP
+            [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+            $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            if ($button.IsEnabled) { throw 'Report click did not enter asynchronous collection' }
+            $poll.Start()
+            [Windows.Threading.Dispatcher]::PushFrame($frame)
+            if (-not $button.IsEnabled -or -not $type.GetField('report',$flags).GetValue($shell) -or
+                -not $type.GetField('collected',$flags).GetValue($shell)) { throw 'Live collection unavailable' }
+        } finally {
+            $poll.Stop()
+            $env:TEMP = $priorTemp
+            $env:TMP = $priorTmp
+            [Threading.SynchronizationContext]::SetSynchronizationContext($priorContext)
+        }
+        foreach ($size in $small,$large) {
+            $image = Get-Rendering $size
+            Assert-Layout 'live' $size
+            $name = if ($size.Width -eq 790) { 'ShellPreview-small.png' } else { 'ShellPreview.png' }
+            if ($Preview) { Save-Rendering $image $name }
+        }
+        Write-Host '[PASS] Live WMI, asynchronous report button and both render sizes'
+    }
+} finally {
+    $window.Close()
+}

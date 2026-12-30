@@ -1,0 +1,6 @@
+<BatteryReport>
+  <Batteries>
+    <Battery><Id>Partial</Id><DesignCapacity>0</DesignCapacity><FullChargeCapacity>30000</FullChargeCapacity><Manufacturer/></Battery>
+  </Batteries>
+  <RecentUsage/>
+</BatteryReport>

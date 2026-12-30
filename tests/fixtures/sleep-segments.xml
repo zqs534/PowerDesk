@@ -1,0 +1,16 @@
+<SleepStudy xmlns="http://schemas.microsoft.com/sleepstudy/2012">
+  <ScenarioInstances>
+    <OsStateInstance Type="Active" Duration="PT20M"/>
+    <OsStateInstance Type="Sleep" EntryTimestampLocal="2026-05-04T22:00:00+08:00"
+                     ExitTimestampLocal="2026-05-05T00:00:00+08:00"
+                     EntryRemainingCapacity="45200" ExitRemainingCapacity="44400"
+                     EntryFullChargeCapacity="64000" SleepSwDripsResidencyInUs="6480000000">
+      <TopBlockers>
+        <TopBlocker Name="Media" Type="Activator" ActiveTime="PT6M" ScenarioActiveTimePercent="5"/>
+      </TopBlockers>
+    </OsStateInstance>
+  </ScenarioInstances>
+  <UserAbsenceSessions>
+    <Session Duration="PT20M"/>
+  </UserAbsenceSessions>
+</SleepStudy>

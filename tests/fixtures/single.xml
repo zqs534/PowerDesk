@@ -1,0 +1,10 @@
+<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012">
+  <Batteries>
+    <Battery><Id>Solo</Id><DesignCapacity>43000</DesignCapacity><FullChargeCapacity>41000</FullChargeCapacity><CycleCount/></Battery>
+  </Batteries>
+  <History>
+    <HistoryEntry StartDate="2026-05-01" FullChargeCapacity="4294967295"/>
+    <HistoryEntry StartDate="2026-05-02" FullChargeCapacity="41000"/>
+    <HistoryEntry StartDate="2026-05-03" FullChargeCapacity=""/>
+  </History>
+</BatteryReport>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SleepStudy xmlns="http://schemas.microsoft.com/sleepstudy/2012">
+  <SystemInformation><ConnectedStandby>true</ConnectedStandby></SystemInformation>
+  <ScenarioInstances>
+    <ScenarioInstance Type="Active" Duration="PT3M"/>
+    <ScenarioInstance Type="Sleep" EntryTimestamp="2026-04-29T15:00:00Z" ExitTimestamp="2026-04-29T23:00:00Z"
+      EntryRemainingCapacity="52000" ExitRemainingCapacity="49920" EntryFullCapacity="65000" LowPowerStateTime="PT7H36M">
+      <TopBlockers><TopBlocker Name="Audio" Type="Device" ActiveTime="PT12M" ActiveTimePercent="2.5"/></TopBlockers>
+    </ScenarioInstance>
+    <ScenarioInstance Type="Modern Standby" EntryTimestamp="2026-04-30T05:00:00Z" Duration="PT2H"
+      EnergyDrain="1625" EntryFullCapacity="65000" LowPowerStateTime="PT1H30M">
+      <TopBlockers>
+        <TopBlocker Name="Audio" Type="Device" ActiveTime="PT18M" ActiveTimePercent="15"/>
+        <TopBlocker Name="Sync" Type="Activator" ActiveTime="PT12M"/>
+        <TopBlocker Name="USB" Type="Device" ActiveTime="PT6M"/>
+      </TopBlockers>
+    </ScenarioInstance>
+  </ScenarioInstances>
+</SleepStudy>

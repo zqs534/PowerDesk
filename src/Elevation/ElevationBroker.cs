@@ -1,0 +1,299 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Reflection;
+using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using PowerDesk.Core;
+using PowerDesk.Interop;
+using PowerDesk.Safety;
+using PowerDesk.Parsers;
+
+namespace PowerDesk.Elevation
+{
+    internal enum ElevationAction { ProbeAdmin = 1, SleepStudy, Requests, ApplyPolicy, DisableWake, RollbackPolicy, RestoreWake }
+
+    internal sealed class ElevationBroker
+    {
+        private const string Switch = "--elevated";
+        private static readonly string[] Names = { null, "probe-admin", "sleep-study", "requests",
+            "apply-policy", "disable-wake", "rollback-policy", "restore-wake" };
+        internal const int Limit = 2 * 1024 * 1024;
+        private const int Header = 128;
+        private const string MapPrefix = @"Local\PowerDesk-";
+        private const int RecordSize = 17;
+        private readonly string directory;
+        private readonly Func<Guid, int> launch;
+
+        // A credential prompt can run the child as another administrator.
+        // Do not inherit an ambient DACL or grant access to other user sessions.
+        private static MemoryMappedFileSecurity ChannelSecurity()
+        {
+            var security = new MemoryMappedFileSecurity();
+            security.SetAccessRuleProtection(true, false);
+            using (WindowsIdentity current = WindowsIdentity.GetCurrent())
+            {
+                foreach (SecurityIdentifier sid in new[] { current.User,
+                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+                    security.AddAccessRule(new AccessRule<MemoryMappedFileRights>(sid,
+                        MemoryMappedFileRights.ReadWrite | MemoryMappedFileRights.ReadPermissions, AccessControlType.Allow));
+            }
+            return security;
+        }
+
+        internal ElevationBroker() : this(Path.GetTempPath(), id => LaunchSelf(id, ElevationAction.ProbeAdmin)) { }
+
+        // Injected only by the headless harness. No command text crosses this boundary.
+        internal ElevationBroker(string directory, Func<Guid, int> launch)
+        {
+            this.directory = directory;
+            this.launch = launch;
+        }
+
+        internal static bool TryValidate(string[] args, out Guid nonce)
+        {
+            nonce = Guid.Empty;
+            return args != null && args.Length == 3 && args[0] == Switch && Array.IndexOf(Names, args[1]) > 0 &&
+                Guid.TryParseExact(args[2], "N", out nonce) && nonce != Guid.Empty && args[2] == nonce.ToString("N");
+        }
+
+        private static int LaunchSelf(Guid nonce, ElevationAction action)
+        {
+#if SELFTEST
+            throw new InvalidOperationException();
+#else
+            if (!Enum.IsDefined(typeof(ElevationAction), action) || nonce == Guid.Empty) return -1;
+            ProcessStartInfo info = new ProcessStartInfo
+            {
+                FileName = Assembly.GetEntryAssembly().Location,
+                WorkingDirectory = Environment.SystemDirectory,
+                UseShellExecute = true,
+                Verb = "runas",
+                Arguments = string.Join(" ", Switch, Names[(int)action], nonce.ToString("N"))
+            };
+            using (Process child = Process.Start(info))
+            {
+                if (child == null || !child.WaitForExit(180000)) return -1;
+                return child.ExitCode;
+            }
+#endif
+        }
+
+        internal OperationResult<bool> Request(ElevationAction action)
+        {
+            if (action != ElevationAction.ProbeAdmin)
+                return OperationResult<bool>.Fail(ErrorCode.InvalidInput, "未授权的提权动作");
+            Guid nonce = Guid.NewGuid();
+            try
+            {
+                // Only the parent touches the file path. The OS closes and deletes it on
+                // every exit path. The child receives a handle to a named mapping only.
+                string path = Path.Combine(directory, "PowerDesk-" + nonce.ToString("N") + ".tmp");
+                using (FileStream file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
+                    FileShare.None, 4096, FileOptions.DeleteOnClose))
+                using (MemoryMappedFile map = MemoryMappedFile.CreateFromFile(file, MapPrefix + nonce.ToString("N"),
+                    RecordSize, MemoryMappedFileAccess.ReadWrite, ChannelSecurity(), HandleInheritability.None, true))
+                using (MemoryMappedViewAccessor view = map.CreateViewAccessor(0, RecordSize, MemoryMappedFileAccess.Read))
+                {
+                    if (launch(nonce) != 0) return Denied();
+                    byte[] echo = new byte[16];
+                    view.ReadArray(0, echo, 0, echo.Length);
+                    if (new Guid(echo) != nonce || view.ReadByte(16) != (byte)action) return Denied();
+                    return OperationResult<bool>.Ok(true);
+                }
+            }
+            catch (Exception) { return Denied(); }
+        }
+
+        private static OperationResult<bool> Denied()
+        {
+            return OperationResult<bool>.Fail(ErrorCode.Denied, "提权已取消或无法验证结果");
+        }
+
+        internal static OperationResult<ReportChannel> Exchange(ElevationAction action, string digest)
+        {
+            return Transfer(action, digest, LaunchSelf);
+        }
+
+#if SELFTEST
+        internal static OperationResult<ReportChannel> Simulate(ElevationAction action, Func<Guid, ElevationAction, int> child)
+        {
+            return Transfer(action, null, child);
+        }
+
+        internal static int SimulateReply(Guid nonce, ElevationAction action, ReportChannel reply, bool wrongNonce)
+        {
+            using (MemoryMappedFile map = MemoryMappedFile.OpenExisting(MapPrefix + nonce.ToString("N"), MemoryMappedFileRights.ReadWrite))
+            using (MemoryMappedViewAccessor view = map.CreateViewAccessor(0, Header + Limit))
+            {
+                if (!Matches(view, 0, nonce, action)) return 3;
+                return Reply(view, wrongNonce ? Guid.NewGuid() : nonce, action, reply);
+            }
+        }
+#endif
+
+        private static OperationResult<ReportChannel> Transfer(ElevationAction action, string digest, Func<Guid, ElevationAction, int> start)
+        {
+            if (!Enum.IsDefined(typeof(ElevationAction), action) || action == ElevationAction.ProbeAdmin ||
+                (action >= ElevationAction.ApplyPolicy ? !PowerDiff.IsDigest(digest) : digest != null))
+                return Failed(ErrorCode.InvalidInput);
+            Guid nonce = Guid.NewGuid();
+            try
+            {
+                using (MemoryMappedFile map = MemoryMappedFile.CreateNew(MapPrefix + nonce.ToString("N"), Header + Limit,
+                    MemoryMappedFileAccess.ReadWrite, MemoryMappedFileOptions.None, ChannelSecurity(), HandleInheritability.None))
+                using (MemoryMappedViewAccessor view = map.CreateViewAccessor())
+                {
+                    view.WriteArray(0, nonce.ToByteArray(), 0, 16);
+                    view.Write(16, (byte)action);
+                    if (digest != null) view.WriteArray(17, Encoding.ASCII.GetBytes(digest), 0, 64);
+                    view.Write(81, DateTime.UtcNow.AddMinutes(2).Ticks);
+                    view.Flush();
+                    int code;
+                    try { code = start(nonce, action); }
+                    finally { view.Write(16, (byte)0); }
+                    if (code != 0)
+                        return Failed(code == 10 ? ErrorCode.Conflict : code == 11 ? ErrorCode.RecoveryRequired :
+                            code == 12 ? ErrorCode.Integrity : code == 13 ? ErrorCode.ProcessFailed : ErrorCode.Denied);
+                    int count = view.ReadInt32(108);
+                    if (!Matches(view, 90, nonce, action) || count <= 0 || count > Limit) return Failed(ErrorCode.Integrity);
+                    byte[] bytes = new byte[count];
+                    view.ReadArray(Header, bytes, 0, count);
+                    ReportChannel result = ReportChannel.Decode(action, bytes);
+                    if (digest != null)
+                    {
+                        // A forged or stale response is never proof of an applied change.
+                        bool rollback = IsRollback(action);
+                        ChangeRecord record = ChangeStore.History().Single(r => r.Id == result.Completed);
+                        if (record.Diff.Device != IsDevice(action) || (rollback ?
+                            record.Fingerprint != digest || record.State != SnapshotState.RolledBack :
+                            record.Id != nonce || record.Diff.Fingerprint != digest || record.State != SnapshotState.Applied))
+                            return Failed(ErrorCode.Integrity);
+                    }
+                    return OperationResult<ReportChannel>.Ok(result);
+                }
+            }
+            catch (Exception) { return Failed(ErrorCode.Denied); }
+        }
+
+        private static bool Matches(MemoryMappedViewAccessor view, int start, Guid nonce, ElevationAction action)
+        {
+            byte[] echo = new byte[16];
+            view.ReadArray(start, echo, 0, echo.Length);
+            return new Guid(echo) == nonce && view.ReadByte(start + 16) == (byte)action;
+        }
+
+        private static int Reply(MemoryMappedViewAccessor view, Guid nonce, ElevationAction action, ReportChannel reply)
+        {
+            byte[] payload = reply.Encode(action);
+            if (payload.Length > Limit || view.ReadByte(16) != (byte)action || view.ReadInt32(108) != 0) return 4;
+            // Retire the request before publishing its reply. This mapping is
+            // transport only. The protected journal arbitrates actual writes.
+            view.Write(16, (byte)0);
+            view.WriteArray(Header, payload, 0, payload.Length);
+            view.Write(108, payload.Length);
+            view.WriteArray(90, nonce.ToByteArray(), 0, 16);
+            view.Write(106, (byte)action);
+            view.Flush();
+            return 0;
+        }
+
+        private static bool IsDevice(ElevationAction a)
+        {
+            return a == ElevationAction.DisableWake || a == ElevationAction.RestoreWake;
+        }
+        private static bool IsRollback(ElevationAction a)
+        {
+            return a == ElevationAction.RollbackPolicy || a == ElevationAction.RestoreWake;
+        }
+
+        private static OperationResult<ReportChannel> Failed(ErrorCode error)
+        {
+            return OperationResult<ReportChannel>.Fail(error, Redactor.SafeText(
+                error == ErrorCode.Conflict ? "原值或设备已变化，停止操作。请刷新核对。" :
+                error == ErrorCode.RecoveryRequired ? "写入结果待核实，请到策略页恢复快照。" :
+                error == ErrorCode.Integrity ? "备份或校验未通过。请检查快照状态。" :
+                error == ErrorCode.ProcessFailed ? "采集失败或报告格式不支持。" : "授权取消或结果未确认，请刷新核对。"));
+        }
+
+        internal static int Handle(string[] args, Func<ChangeRecord, string, bool, bool> confirm = null)
+        {
+            Guid nonce;
+            if (!TryValidate(args, out nonce)) return 2;
+            try
+            {
+                OperationResult<bool> admin = new WindowsPowerProbe().ReadAdministrator();
+                if (!admin.Success || !admin.Value) return 3;
+                ElevationAction action = (ElevationAction)Array.IndexOf(Names, args[1]);
+                if (action == ElevationAction.ProbeAdmin) return WriteProbeResult(nonce);
+#if SELFTEST
+                return 3;
+#else
+                using (MemoryMappedFile map = MemoryMappedFile.OpenExisting(MapPrefix + nonce.ToString("N"),
+                    MemoryMappedFileRights.ReadWrite))
+                using (MemoryMappedViewAccessor view = map.CreateViewAccessor(0, Header + Limit))
+                {
+                    long expiry = view.ReadInt64(81);
+                    Func<bool> valid = () => Matches(view, 0, nonce, action) && DateTime.UtcNow.Ticks <= expiry &&
+                        expiry <= DateTime.UtcNow.AddMinutes(2).Ticks;
+                    if (!valid()) return 3;
+                    ReportChannel reply = new ReportChannel();
+                    ChangeStore store = ChangeStore.Elevated();
+                    ProcessRunner runner = new ProcessRunner(store.Private);
+                    if (action == ElevationAction.SleepStudy)
+                    {
+                        var result = runner.CollectSleep(new SleepStudyParser());
+                        if (!result.Success) return 13;
+                        reply.Sessions = result.Value.ToArray();
+                    }
+                    else if (action == ElevationAction.Requests)
+                    {
+                        var output = runner.Run(ReadOnlyCommand.Requests, 12000);
+                        if (!output.Success || !string.IsNullOrWhiteSpace(output.Value.StandardError)) return 13;
+                        using (StringReader reader = new StringReader(output.Value.StandardOutput))
+                        {
+                            var result = new PowerRequestsParser().Parse(reader);
+                            if (!result.Success) return 13;
+                            reply.Requests = result.Value.ToArray();
+                        }
+                    }
+                    else
+                    {
+                        if (confirm == null) return 3;
+                        byte[] bytes = new byte[64];
+                        view.ReadArray(17, bytes, 0, bytes.Length);
+                        string digest = Encoding.ASCII.GetString(bytes);
+                        WindowsPowerPlanTarget target = new WindowsPowerPlanTarget(store, (record, name, back) =>
+                            valid() && confirm(record, name, back) && valid());
+                        var result = target.Run(nonce, digest, IsDevice(action), IsRollback(action));
+                        if (!result.Success)
+                            return result.Error == ErrorCode.Conflict ? 10 : result.Error == ErrorCode.RecoveryRequired ? 11 :
+                                result.Error == ErrorCode.Denied ? 3 : 12;
+                        reply.Completed = result.Value.Id;
+                    }
+                    if (!Matches(view, 0, nonce, action)) return 4;
+                    return Reply(view, nonce, action, reply);
+                }
+#endif
+            }
+            catch (Exception) { return 4; }
+        }
+
+        internal static int WriteProbeResult(Guid nonce)
+        {
+            using (MemoryMappedFile map = MemoryMappedFile.OpenExisting(MapPrefix + nonce.ToString("N"),
+                MemoryMappedFileRights.Write))
+            using (MemoryMappedViewAccessor view = map.CreateViewAccessor(0, RecordSize, MemoryMappedFileAccess.Write))
+            {
+                view.WriteArray(0, nonce.ToByteArray(), 0, 16);
+                view.Write(16, (byte)ElevationAction.ProbeAdmin);
+                view.Flush();
+            }
+            return 0;
+        }
+    }
+}

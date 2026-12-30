@@ -1,0 +1,15 @@
+DISPLAY:
+[PROCESS] \Device\HarddiskVolume3\Apps\Stream.exe
+Playing video
+SYSTEM:
+[DRIVER] Audio
+AWAYMODE:
+None.
+EXECUTION:
+[SERVICE] Sync
+PERFBOOST:
+None.
+LEGACYKERNELCALLER:
+[DRIVER] Legacy Kernel Caller
+ACTIVELOCKSCREEN:
+None.

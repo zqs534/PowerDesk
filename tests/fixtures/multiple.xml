@@ -1,0 +1,7 @@
+<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012">
+  <Batteries>
+    <Battery><Id>Base</Id><Manufacturer>Example</Manufacturer><DesignCapacity>51000</DesignCapacity><FullChargeCapacity>40800</FullChargeCapacity><CycleCount>267</CycleCount></Battery>
+    <Battery><Id>Display</Id><Manufacturer>示例</Manufacturer><DesignCapacity>20000</DesignCapacity><FullChargeCapacity>19000</FullChargeCapacity><CycleCount>42</CycleCount></Battery>
+  </Batteries>
+  <History><HistoryEntry StartDate="2026-04-20" FullChargeCapacity="59800"/></History>
+</BatteryReport>

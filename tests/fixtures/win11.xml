@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012">
+  <ReportInformation>
+    <ScanTime>2026-04-30T10:00:00Z</ScanTime>
+    <LocalScanTime>2026-04-30T18:00:00</LocalScanTime>
+    <UtcOffset>+8:00</UtcOffset>
+  </ReportInformation>
+  <Batteries>
+    <Battery>
+      <Id>PD-80</Id><Manufacturer>示例能源</Manufacturer>
+      <RelativeCapacity>0</RelativeCapacity><DesignCapacity>80000</DesignCapacity>
+      <FullChargeCapacity>72000</FullChargeCapacity><CycleCount>184</CycleCount>
+    </Battery>
+  </Batteries>
+  <RecentUsage>
+    <UsageEntry LocalTimestamp="2026-04-29T12:30:00" Ac="0" EntryType="Active" Duration="36000000000" Discharge="16000"/>
+    <UsageEntry LocalTimestamp="2026-04-30T08:30:00" Ac="1" EntryType="Active" Duration="36000000000" Discharge="-3000"/>
+    <UsageEntry LocalTimestamp="2026-04-30T09:45:00" Ac="0" EntryType="Active" Duration="54000000000" Discharge="24000"/>
+    <UsageEntry LocalTimestamp="2026-04-30T11:15:00" Ac="0" EntryType="ConnectedStandby" Duration="1200000000" Discharge="90"/>
+    <UsageEntry LocalTimestamp="2026-04-30T18:00:00" Ac="0" EntryType="ReportGenerated" Duration="18446744073709505569"/>
+  </RecentUsage>
+  <History>
+    <HistoryEntry LocalStartDate="2026-03-30T00:00:00" FullChargeCapacity="79999"/>
+    <HistoryEntry LocalStartDate="2026-04-02T00:00:00" LocalEndDate="2026-04-09T00:00:00" FullChargeCapacity="75000" ActiveDcTime="PT4H" ActiveDcEnergy="140000"/>
+    <HistoryEntry LocalStartDate="2026-04-09T00:00:00" LocalEndDate="2026-04-16T00:00:00" FullChargeCapacity="74680"/>
+    <HistoryEntry LocalStartDate="2026-04-16T00:00:00" FullChargeCapacity="73790"/>
+    <HistoryEntry LocalStartDate="2026-04-22T00:00:00" FullChargeCapacity="73840"/>
+    <HistoryEntry LocalStartDate="2026-04-28T00:00:00" LocalEndDate="2026-04-28T23:59:59" FullChargeCapacity="72480" ActiveDcTime="PT2H15M" ActiveDcEnergy="30000" CsDcEnergy="600"/>
+    <HistoryEntry StartDate="2026-04-28T16:00:00Z" LocalStartDate="2026-04-29T00:00:00" LocalEndDate="2026-04-29T23:59:59" FullChargeCapacity="72000" ActiveDcTime="PT1H45M" ActiveDcEnergy="21130" CsDcEnergy="100"/>
+  </History>
+</BatteryReport>
