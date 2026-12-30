@@ -1,6 +1,6 @@
 # PowerDesk 发布验收清单
 
-用于 v0.1.0 候选版。以下复选框须由验收人根据本次构建填写。不要把模拟回滚、离屏截图或本地演练记为实机通过。
+用于 v0.1.1 候选版。以下复选框须由验收人根据本次构建填写。不要把模拟回滚、离屏截图或本地演练记为实机通过。
 
 ## 1. 核对构建
 
@@ -40,29 +40,29 @@
 
 ```powershell
 $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-.\installer\Package.ps1 -Tag v0.1.0 -Compiler $compiler
-.\installer\Package.ps1 -Tag v0.1.0 -VerifyOnly
+.\installer\Package.ps1 -Tag v0.1.1 -Compiler $compiler
+.\installer\Package.ps1 -Tag v0.1.1 -VerifyOnly
 Get-Content .\dist\SHA256SUMS.txt
 ```
 
-- [ ] 检查 `dist` 的 `PowerDesk.exe`、`PowerDesk-Setup-0.1.0.exe` 和 `SHA256SUMS.txt`。绝不分发 SelfTest、CI 启动器、原始探测或快照。再编译后需重新打包并计算哈希。签名时先签主程序再打包，最后签安装包、重算两行 SHA-256 并复核。记录签名状态。
-- [ ] 在一次性 Windows 环境，以普通用户交互安装，确认开始菜单、版本号和“已安装的应用”。核对应用默认位于 `%LOCALAPPDATA%\Programs\PowerDesk`，无系统服务、开机启动或安装后自动执行。确认机器缺少 .NET Framework 4.8 时清楚提示并停止。
+- [ ] 检查 `dist` 的 `PowerDesk.exe`、`PowerDesk-Setup-0.1.1.exe` 和 `SHA256SUMS.txt`。绝不分发 SelfTest、CI 启动器、原始探测或快照。再编译后需重新打包并计算哈希。签名时先签主程序再打包，最后签安装包、重算两行 SHA-256 并复核。记录签名状态。
+- [ ] 在一次性 Windows 环境，通过 UAC 交互安装，确认开始菜单、版本号和“已安装的应用”。核对应用默认位于 `%ProgramFiles%\PowerDesk`（受管理员 ACL 保护），无系统服务、开机启动或安装后自动执行。确认机器缺少 .NET Framework 4.8 时清楚提示并停止。
 - [ ] 关闭应用，在测试环境按下列[静默参数](https://jrsoftware.org/ishelp/topic_setupcmdline.htm)安装或覆盖升级，确认退出码为零、只存在一条卸载记录。通过系统卸载入口或实际生成的 `unins*.exe` 加 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 卸载。核对程序、许可、快捷方式和卸载记录已清除，用户导出与受保护的恢复资料未被删除。
 
 ```powershell
-$p = Start-Process -FilePath .\dist\PowerDesk-Setup-0.1.0.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -WindowStyle Hidden -Wait -PassThru
+$p = Start-Process -FilePath .\dist\PowerDesk-Setup-0.1.1.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -WindowStyle Hidden -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Setup failed' }
 ```
 
 ## 4. 发布前复查
 
 - [ ] 在 [Windows 托管运行器](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 上确认 `ci.yml` 通过。引导器使用[受限令牌](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-createrestrictedtoken)启动固定脚本。检查日志中存在 `Standard token verified.` 和 `Checked release payload.`。
-- [ ] 授权发布后使用形如 `v0.1.0` 的正式标签。`release.yml` 校验标签和构建版本，仅上传工作流产物。复核触发修订、哈希及其对应的二进制。工作流无发布写权限。
+- [ ] 授权发布后使用形如 `v0.1.1` 的正式标签。`release.yml` 校验标签和构建版本，仅上传工作流产物。复核触发修订、哈希及其对应的二进制。工作流无发布写权限。
 - [ ] 确认人工验收和独立发布授权后，再创建正式发布、附上三份文件和变更说明。下载发布页上的实际文件重验哈希。校验和只能发现内容变化，仍须核对发布者身份。
 
 ## 5. WinGet 社区仓库
 
 1. 等待安装包有稳定、公开、带版本的 HTTPS 下载地址。在 [WinGetCreate](https://learn.microsoft.com/en-us/windows/package-manager/package/wingetcreate) 运行 `wingetcreate new`，使用最终安装包 URL。生成阶段先拒绝自动提交。
-2. 检查唯一的 `Publisher.PowerDesk` 包标识、发布者、许可证、项目地址、版本、实际安装器架构与签名。用真实发布者替换示意名称。按照[清单格式](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest)填写 `InstallerType: inno`、`Scope: user` 和安装包的 `InstallerSha256`。以安装器和实际卸载记录为准，不能从 AnyCPU 猜测架构或产品代码。
+2. 检查唯一的 `Publisher.PowerDesk` 包标识、发布者、许可证、项目地址、版本、实际安装器架构与签名。用真实发布者替换示意名称。按照[清单格式](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest)填写 `InstallerType: inno`、`Scope: machine` 和安装包的 `InstallerSha256`。以安装器和实际卸载记录为准，不能从 AnyCPU 猜测架构或产品代码。
 3. 用 `winget validate --manifest <清单目录>` 校验。仅在允许本地清单的测试机运行 `winget install --manifest <清单目录> --silent`，核对升级、检测与卸载，或使用社区仓库的 Sandbox 测试脚本。
 4. 获得提交授权后，按[微软提交流程](https://learn.microsoft.com/en-us/windows/package-manager/package/repository)向 `microsoft/winget-pkgs` 提交清单 PR。通过自动校验和人工审核后再验证 `winget show --id <真实标识> --exact`。确认可用前不要在 README 中宣称已经上架。

@@ -194,7 +194,7 @@
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="29,0,0,26" TextElement.Foreground="#577080">
                     <Path Style="{StaticResource Icon}" Data="M3,9 H17 V18 H3 Z M6,9 V6 A4,4 0 0 1 14,6 V9 M10,13 V14"/>
-                    <TextBlock Text="按需授权  ·  v0.1.0" FontSize="13" VerticalAlignment="Center"/>
+                    <TextBlock Text="按需授权  ·  v0.1.1" FontSize="13" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel>
                     <RadioButton x:Name="Overview" IsChecked="True" AutomationProperties.Name="总览与电池">

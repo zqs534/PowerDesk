@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.1.1 (2026-12-30)
+
+[Download PowerDesk v0.1.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.1)
+
+### Security and reliability fixes
+
+- **Admin-protected installer and portable trust notice (BUG-01)**: Switched `installer/PowerDesk.iss` to `PrivilegesRequired=admin` and `%ProgramFiles%\PowerDesk` (`{autopf}\PowerDesk`) so standard-user processes cannot replace `PowerDesk.exe` or drop `PowerDesk.exe.config` beside it. Portable execution remains supported and now surfaces a clear trust-boundary notice in both the Dry-Run panel and elevated confirmation dialog when running outside an administrator-protected directory.
+- **Authoritative snapshot journal decoupled from public mirror (BUG-02)**: Moved authoritative snapshot manifests into the administrator-only `Private` directory, treating public `.xml` files as best-effort read-only mirrors so concurrent `FileShare.Read` handles or antivirus scans can no longer interrupt elevated `Apply`/`Rollback` transactions or strand them in `RecoveryRequired`. `ChangeStore.Load` now opens files with `FileShare.ReadWrite | FileShare.Delete` and bounded retry.
+- **Redactor word boundaries, Wi-Fi adapter visibility and pattern coverage (BUG-03, BUG-04, BUG-07)**: Added ASCII word boundaries to user/host identity redaction and decoupled `Diagnostics.Render` from matching schema keys/headings so short or common usernames/hostnames (`pc`, `dev`, `tim`, `desk`, `DELL`, `HP`, `id`) no longer break diagnostic exports or hardware wake management. Narrowed `Redactor.Label` so real Wi-Fi adapter names (`Intel(R) Wi-Fi 6E AX211 160MHz`, etc.) remain visible and controllable while SSIDs and network labels stay masked. Added redaction coverage for `\Device\...` NT paths, punctuated 8.3 short names and self-closing `<SSID .../>` elements.
+- **SleepStudy, power requests and device query hardening (BUG-05, BUG-06)**: Aligned `SleepStudyParser` with `ReportChannel`'s 365-day cap and `DateTimeOffset` bounds, added alias-key fallback for unparseable/placeholder attributes, bounded `ReportChannel.ReadStamp` ticks and mapped decode failures to `ErrorCode.Integrity`. Hardened `PowerRequestsParser` against colon-ending and `[tag]` free-text reason lines, and prevented a single control-character device name in `all_devices` from disabling the entire wake inventory.
+- **Recovery reachability, ticket lifetime, timezone and concurrency fixes (BUG-08, BUG-09, GAP-06)**: Exposed direct recovery previews on the Wake page for interrupted device snapshots still listed in `Armed`; aligned the elevation ticket lifetime with the 3-minute `WaitForExit` timeout and added 30-second backward NTP clock-skew tolerance; parsed offset-less `LocalScanTime` as local time; defended `PowerInspection.Enumerate` against duplicate plan GUIDs; added `refreshQueued` follow-up probing to eliminate transient false plan drift on manual refresh; included sanitized failure reasons in `SelfTest` logs.
+
+### Testing and limitations
+
+- Local automated verification passed **137/137** checks (`4` build/packaging/workflow checks + `118` headless self-tests + `15` offscreen WPF checks) with zero compiler warnings under `.NET Framework 4.x csc.exe /langversion:5 /noconfig /nostdlib+ /warnaserror+`.
+- Both executables remain unsigned. Automated tests simulate writes and rollback without UAC. Live UAC, real power policy changes, real device wake changes, rollback and installer installation/upgrade/uninstall still require manual verification. See the [release checklist](docs/RELEASE_CHECKLIST.md).
+
 ## v0.1.0 (2026-12-30)
 
 [Download PowerDesk v0.1.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.0)

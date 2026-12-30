@@ -10,7 +10,7 @@
 
 ## 开始使用
 
-**[PowerDesk v0.1.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.0)** · [便携版 EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk.exe) · [安装包](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk-Setup-0.1.0.exe) · [SHA-256 校验和](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/SHA256SUMS.txt)
+**[PowerDesk v0.1.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.1)** · [便携版 EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/PowerDesk.exe) · [安装包](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/PowerDesk-Setup-0.1.1.exe) · [SHA-256 校验和](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/SHA256SUMS.txt)
 
 适用于安装了 .NET Framework 4.8 或更高版本的 Windows 10 / 11。界面使用简体中文，命令解析兼容中英文 Windows。无需额外运行库、常驻服务、开发 SDK 或 NuGet 还原。
 
@@ -26,7 +26,7 @@
 如需静默安装，在下载目录中执行以下命令。
 
 ```powershell
-.\PowerDesk-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+.\PowerDesk-Setup-0.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
 打包与卸载步骤见[发布清单](docs/RELEASE_CHECKLIST.md)。

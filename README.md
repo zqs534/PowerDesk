@@ -10,7 +10,7 @@ The screenshot uses synthetic sessions. In the selected two hours, the sample la
 
 ## Try it
 
-**[PowerDesk v0.1.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.0)** · [Portable EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk.exe) · [Installer](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/PowerDesk-Setup-0.1.0.exe) · [SHA-256 checksums](https://github.com/zqs534/PowerDesk/releases/download/v0.1.0/SHA256SUMS.txt)
+**[PowerDesk v0.1.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.1.1)** · [Portable EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/PowerDesk.exe) · [Installer](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/PowerDesk-Setup-0.1.1.exe) · [SHA-256 checksums](https://github.com/zqs534/PowerDesk/releases/download/v0.1.1/SHA256SUMS.txt)
 
 Use Windows 10 or 11 with .NET Framework 4.8 or later. The desktop UI is in Simplified Chinese. The command parsers support English and Chinese Windows output. PowerDesk needs no third-party runtime, background service or package restore.
 
@@ -26,7 +26,7 @@ From the source folder, open a standard PowerShell session and run the following
 For a silent install, run this command from the download folder.
 
 ```powershell
-.\PowerDesk-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+.\PowerDesk-Setup-0.1.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
 See [packaging and manual checks](docs/RELEASE_CHECKLIST.md).
