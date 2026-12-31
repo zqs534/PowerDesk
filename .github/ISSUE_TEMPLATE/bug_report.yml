@@ -1,0 +1,89 @@
+name: Bug Report / 缺陷反馈
+description: Report a bug or unexpected behavior in PowerDesk / 反馈 PowerDesk 的缺陷或异常行为
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy First / 隐私优先提醒**
+        > Do **NOT** paste raw `sleepstudy-report.html` / XML reports, usernames, hostnames, Wi-Fi SSIDs, or local user paths (`C:\Users\...`).
+        > 请**勿**直接粘贴原始未脱敏报告、用户名、主机名、Wi-Fi 名称（SSID）或本地用户路径。
+        >
+        > In PowerDesk, open **Sleep Audit → Copy Summary** (**睡眠审计 → 复制脱敏摘要**) and paste that redacted snapshot below (review timestamps before submitting).
+
+  - type: dropdown
+    id: windows_version
+    attributes:
+      label: Windows Version / Windows 版本
+      options:
+        - Windows 11 (24H2 / 25H2)
+        - Windows 11 (22H2 / 23H2)
+        - Windows 10 (22H2)
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: PowerDesk Version / PowerDesk 版本
+      description: Shown at the bottom-left of the sidebar / 显示在左侧边栏底部
+      placeholder: v0.2.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method / 安装方式
+      options:
+        - "Installer (%ProgramFiles%\\PowerDesk) / 安装版"
+        - "Portable EXE / 便携版"
+        - "Built from source (.\\build.ps1) / 源码编译"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ui_language
+    attributes:
+      label: UI Language / 界面语言
+      options:
+        - English
+        - 简体中文
+        - Other / 其他
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened & expected behavior / 问题描述与预期结果
+      description: Describe what went wrong and what you expected to happen.
+      placeholder: Clear and concise description...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. Launch PowerDesk under a standard token
+        2. Open ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: redacted_summary
+    attributes:
+      label: Redacted Summary / 脱敏摘要 (Optional)
+      description: Click "Copy Summary" / "复制脱敏摘要" on the Sleep Audit page, review timestamps, and paste here. Do NOT paste raw unredacted reports.
+      placeholder: Paste the output of Copy Summary / 在此粘贴“复制脱敏摘要”的内容
+      render: markdown
+
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Check / 隐私确认
+      options:
+        - label: I confirm this report contains NO raw XML/HTML reports, usernames, hostnames, local user paths, or Wi-Fi SSIDs. / 我确认未包含原始报告、用户名、主机名、用户路径或 Wi-Fi SSID。
+          required: true

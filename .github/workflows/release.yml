@@ -12,6 +12,9 @@ jobs:
     if: github.ref_type == 'tag' && github.event.deleted == false
     runs-on: windows-2022
     timeout-minutes: 20
+    outputs:
+      notes_found: ${{ steps.notes.outputs.found }}
+      setup: ${{ steps.verify.outputs.setup }}
     steps:
       - name: Read the triggering revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,6 +24,12 @@ jobs:
         id: verify
         shell: powershell
         run: .\.github\scripts\Start-Checks.ps1
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: powershell
+        run: .\.github\scripts\Extract-ReleaseNotes.ps1 -Tag $env:RELEASE_TAG -OutFile "artifacts\release-notes.md"
       - name: Keep the verification log and synthetic previews
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -29,6 +38,7 @@ jobs:
           path: |
             artifacts/ci.txt
             artifacts/*Preview*.png
+            artifacts/release-notes.md
           if-no-files-found: warn
           retention-days: 7
       - name: Save portable executable, installer and hashes
@@ -42,3 +52,72 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+  publish:
+    needs: windows
+    if: github.ref_type == 'tag' && github.event.deleted == false
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified release assets
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: PowerDesk-${{ github.ref_name }}-Windows
+          path: release-assets
+      - name: Download extracted release notes
+        if: needs.windows.outputs.notes_found == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: PowerDesk-checks
+          pattern: '**/release-notes.md'
+          path: release-meta
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          NOTES_FOUND: ${{ needs.windows.outputs.notes_found }}
+        shell: powershell
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $version = $tag.TrimStart('v')
+          $names = @('PowerDesk.exe', "PowerDesk-Setup-$version.exe", 'SHA256SUMS.txt')
+          $assets = @()
+          foreach ($name in $names) {
+            $candidate = Join-Path 'release-assets' $name
+            if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {
+              $candidate = Join-Path 'release-assets\dist' $name
+            }
+            if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {
+              throw "Missing verified release asset: $name"
+            }
+            $assets += $candidate
+          }
+          $notesFile = $null
+          if ($env:NOTES_FOUND -ceq 'true') {
+            $match = Get-ChildItem -Path 'release-meta' -Filter 'release-notes.md' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($match) { $notesFile = $match.FullName }
+          }
+          $exists = $false
+          & gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          if ($exists) {
+            if ($notesFile) {
+              & gh release edit $tag --title "PowerDesk $tag" --notes-file $notesFile
+            } else {
+              & gh release edit $tag --title "PowerDesk $tag"
+            }
+            if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed.' }
+            & gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed.' }
+          } else {
+            if ($notesFile) {
+              & gh release create $tag @assets --title "PowerDesk $tag" --verify-tag --notes-file $notesFile
+            } else {
+              & gh release create $tag @assets --title "PowerDesk $tag" --verify-tag --generate-notes
+            }
+            if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
+          }

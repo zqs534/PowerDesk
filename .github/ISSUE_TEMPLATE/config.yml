@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability / 安全漏洞私密报告
+    url: https://github.com/zqs534/PowerDesk/blob/main/SECURITY.md
+    about: Read our security policy and trust boundaries before reporting vulnerabilities / 汇报安全漏洞前请先阅读安全政策与信任边界说明
+  - name: GitHub Security Advisories (Private) / 私密安全公告通道
+    url: https://github.com/zqs534/PowerDesk/security/advisories/new
+    about: Report suspected security vulnerabilities privately without opening a public issue / 请勿在公开 Issue 中披露漏洞细节
