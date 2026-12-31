@@ -174,13 +174,7 @@ namespace PowerDesk.Elevation
                     ReportChannel result = ReportChannel.Decode(action, bytes);
                     if (digest != null)
                     {
-                        // A forged or stale response is never proof of an applied change.
-                        bool rollback = IsRollback(action);
-                        ChangeRecord record = ChangeStore.History().Single(r => r.Id == result.Completed);
-                        if (record.Diff.Device != IsDevice(action) || (rollback ?
-                            record.Fingerprint != digest || record.State != SnapshotState.RolledBack :
-                            record.Id != nonce || record.Diff.Fingerprint != digest || record.State != SnapshotState.Applied))
-                            return Failed(ErrorCode.Integrity);
+                        return VerifyCompletedMirror(action, nonce, digest, result, ChangeStore.History);
                     }
                     return OperationResult<ReportChannel>.Ok(result);
                 }
@@ -221,13 +215,52 @@ namespace PowerDesk.Elevation
             return a == ElevationAction.RollbackPolicy || a == ElevationAction.RestoreWake;
         }
 
+        internal static string ErrorKey(ErrorCode error)
+        {
+            return error == ErrorCode.Conflict ? "Error.Conflict" :
+                error == ErrorCode.RecoveryRequired ? "Error.RecoveryRequired" :
+                error == ErrorCode.Integrity ? "Error.Integrity" :
+                error == ErrorCode.ProcessFailed ? "Error.ProcessFailed" :
+                error == ErrorCode.Unavailable ? "Error.MirrorLag" : "Error.Denied";
+        }
+
+        internal static OperationResult<ReportChannel> VerifyCompletedMirror(ElevationAction action, Guid nonce,
+            string digest, ReportChannel result, Func<ChangeRecord[]> readHistory)
+        {
+            bool rollback = IsRollback(action);
+            bool device = IsDevice(action);
+            SnapshotState expected = rollback ? SnapshotState.RolledBack : SnapshotState.Applied;
+            for (int attempt = 0; attempt < 4; ++attempt)
+            {
+                ChangeRecord[] records;
+                try { records = readHistory(); }
+                catch (IOException)
+                {
+                    if (attempt < 3) { System.Threading.Thread.Sleep(50 * (attempt + 1)); continue; }
+                    return Failed(result.MirrorDegraded ? ErrorCode.Unavailable : ErrorCode.Integrity);
+                }
+                ChangeRecord record = records.SingleOrDefault(r => r.Id == result.Completed);
+                if (record != null)
+                {
+                    if (record.Diff.Device != device || (rollback ?
+                        record.Fingerprint != digest :
+                        record.Id != nonce || record.Diff.Fingerprint != digest))
+                        return Failed(ErrorCode.Integrity);
+                    if (record.State == expected) return OperationResult<ReportChannel>.Ok(result);
+                    bool lagging = rollback ?
+                        (record.State == SnapshotState.Applied || record.State == SnapshotState.RollingBack) :
+                        (record.State == SnapshotState.Created || record.State == SnapshotState.Locked ||
+                         record.State == SnapshotState.Executing);
+                    if (!lagging) return Failed(ErrorCode.Integrity);
+                }
+                if (attempt < 3) System.Threading.Thread.Sleep(50 * (attempt + 1));
+            }
+            return Failed(result.MirrorDegraded ? ErrorCode.Unavailable : ErrorCode.Integrity);
+        }
+
         private static OperationResult<ReportChannel> Failed(ErrorCode error)
         {
-            return OperationResult<ReportChannel>.Fail(error, Redactor.SafeText(
-                error == ErrorCode.Conflict ? Strings.Get("Error.Conflict") :
-                error == ErrorCode.RecoveryRequired ? Strings.Get("Error.RecoveryRequired") :
-                error == ErrorCode.Integrity ? Strings.Get("Error.Integrity") :
-                error == ErrorCode.ProcessFailed ? Strings.Get("Error.ProcessFailed") : Strings.Get("Error.Denied")));
+            return OperationResult<ReportChannel>.Fail(error, Redactor.SafeText(Strings.Get(ErrorKey(error))));
         }
 
         internal static int Handle(string[] args, Func<ChangeRecord, string, bool, bool> confirm = null)
@@ -258,6 +291,17 @@ namespace PowerDesk.Elevation
                         var result = runner.CollectSleep(new SleepStudyParser());
                         if (!result.Success) return 13;
                         reply.Sessions = result.Value.ToArray();
+                        try
+                        {
+                            using (store.Acquire())
+                            {
+                                store.MigrateLegacyRecords();
+                                ChangeRecord[] rs = store.List();
+                                store.CheckIntents(rs);
+                                store.SyncPublicMirrors();
+                            }
+                        }
+                        catch (Exception) { }
                     }
                     else if (action == ElevationAction.Requests)
                     {
@@ -269,6 +313,17 @@ namespace PowerDesk.Elevation
                             if (!result.Success) return 13;
                             reply.Requests = result.Value.ToArray();
                         }
+                        try
+                        {
+                            using (store.Acquire())
+                            {
+                                store.MigrateLegacyRecords();
+                                ChangeRecord[] rs = store.List();
+                                store.CheckIntents(rs);
+                                store.SyncPublicMirrors();
+                            }
+                        }
+                        catch (Exception) { }
                     }
                     else
                     {
@@ -282,7 +337,14 @@ namespace PowerDesk.Elevation
                         if (!result.Success)
                             return result.Error == ErrorCode.Conflict ? 10 : result.Error == ErrorCode.RecoveryRequired ? 11 :
                                 result.Error == ErrorCode.Denied ? 3 : 12;
+                        for (int attempt = 0; store.MirrorDegraded && attempt < 3; ++attempt)
+                        {
+                            System.Threading.Thread.Sleep(60);
+                            try { using (store.Acquire()) { store.SyncPublicMirrors(); } }
+                            catch (Exception) { break; }
+                        }
                         reply.Completed = result.Value.Id;
+                        reply.MirrorDegraded = store.MirrorDegraded;
                     }
                     if (!Matches(view, 0, nonce, action)) return 4;
                     return Reply(view, nonce, action, reply);

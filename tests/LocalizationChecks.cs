@@ -149,6 +149,39 @@ namespace PowerDesk.Tests
                 }
                 finally { Strings.SetLanguage(previous, false); }
             });
+
+            Check("L10n: UTF-8 BOM language.cfg and SleepAdvisor null/empty/Chinese edge inputs", delegate
+            {
+                AppLanguage previous = Strings.Current;
+                try
+                {
+                    string cfg = Path.Combine(Folder(), "language.cfg");
+                    CultureInfo zh = new CultureInfo("zh-CN");
+                    CultureInfo en = new CultureInfo("en-US");
+                    byte[] bom = { 0xEF, 0xBB, 0xBF };
+                    File.WriteAllBytes(cfg, bom.Concat(Encoding.UTF8.GetBytes("en-US\n")).ToArray());
+                    Require(Strings.LoadLanguage(cfg, zh) == AppLanguage.EnUs, "BOM en-US");
+                    File.WriteAllBytes(cfg, bom.Concat(Encoding.UTF8.GetBytes("zh-CN\r\n")).ToArray());
+                    Require(Strings.LoadLanguage(cfg, en) == AppLanguage.ZhCn, "BOM zh-CN");
+
+                    Strings.SetLanguage(AppLanguage.EnUs, false);
+                    SleepSession empty = new SleepSession { Duration = TimeSpan.FromHours(2), EnergyChangePercent = -3, DripsPercent = 70 };
+                    Require(SleepAdvisor.Advise(empty) == Strings.Get("Advice.GenericBoth"), "empty offenders");
+                    empty.Offenders.Add(null);
+                    empty.Offenders.Add(new Offender { Name = "Sample", Type = null, ActivePercent = null });
+                    Require(SleepAdvisor.Advise(empty) == Strings.Get("Advice.GenericBoth"), "null offender fields");
+                    string[] zhTypes = { "设备", "驱动程序", "进程", "服务", "处理器", "网络", "激活器" };
+                    var results = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (string zhType in zhTypes)
+                    {
+                        SleepSession s = new SleepSession { Duration = TimeSpan.FromHours(2), EnergyChangePercent = -3, DripsPercent = 65 };
+                        s.Offenders.Add(new Offender { Name = "Sample", Type = zhType, ActivePercent = 20 });
+                        results.Add(SleepAdvisor.Advise(s));
+                    }
+                    Require(results.Count == 4, "expected 4 distinct Chinese offender guidance buckets");
+                }
+                finally { Strings.SetLanguage(previous, false); }
+            });
         }
     }
 }

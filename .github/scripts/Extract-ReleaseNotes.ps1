@@ -7,9 +7,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+if ($Tag -cnotmatch '\Av(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z') {
+    throw "Invalid release tag: $Tag"
+}
+
 $root = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
+$resolvedOutFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
 if ([string]::IsNullOrWhiteSpace($ChangelogPath)) {
     $ChangelogPath = Join-Path $root 'CHANGELOG.md'
+} else {
+    $ChangelogPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ChangelogPath)
 }
 
 function Set-NotesOutput([string]$Value) {
@@ -19,8 +26,8 @@ function Set-NotesOutput([string]$Value) {
 }
 
 function Clear-OutFile {
-    if (Test-Path -LiteralPath $OutFile -PathType Leaf) {
-        Remove-Item -LiteralPath $OutFile -Force
+    if (Test-Path -LiteralPath $resolvedOutFile -PathType Leaf) {
+        Remove-Item -LiteralPath $resolvedOutFile -Force
     }
 }
 
@@ -70,7 +77,7 @@ if ($section.Count -eq 0) {
     exit 0
 }
 
-$version = $Tag.TrimStart('v')
+$version = $Tag.Substring(1)
 $setupName = "PowerDesk-Setup-$version.exe"
 $verifyHeading = '### Verify SHA-256 / ' + [regex]::Unescape('\u6821\u9a8c\u4e0b\u8f7d\u6587\u4ef6')
 $body = @(
@@ -89,11 +96,11 @@ $body = @(
     '```'
 ) -join "`n"
 
-$parentDir = Split-Path -Parent ([IO.Path]::GetFullPath($OutFile))
+$parentDir = Split-Path -Parent $resolvedOutFile
 if ($parentDir -and !(Test-Path -LiteralPath $parentDir)) {
     New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText([IO.Path]::GetFullPath($OutFile), $body + "`n", $utf8NoBom)
+[IO.File]::WriteAllText($resolvedOutFile, $body + "`n", $utf8NoBom)
 Set-NotesOutput 'true'
-Write-Host "[NOTES] Extracted changelog section for $Tag -> $OutFile"
+Write-Host "[NOTES] Extracted changelog section for $Tag -> $resolvedOutFile"

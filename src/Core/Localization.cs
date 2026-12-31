@@ -174,6 +174,16 @@ namespace PowerDesk.Core
             { "Sleep.EventsNone", "暂无匹配事件" },
             { "Sleep.TypeModernStandby", "现代待机" },
             { "Sleep.TypeSleep", "睡眠" },
+            { "Sleep.TypeConnectedStandby", "连接待机" },
+            { "Sleep.TypeScreenOff", "息屏" },
+            { "Sleep.TypeHibernate", "休眠" },
+            { "Sleep.OffenderDevice", "设备" },
+            { "Sleep.OffenderDriver", "驱动程序" },
+            { "Sleep.OffenderProcess", "进程" },
+            { "Sleep.OffenderService", "服务" },
+            { "Sleep.OffenderProcessor", "处理器" },
+            { "Sleep.OffenderNetworking", "网络" },
+            { "Sleep.OffenderActivator", "激活器" },
 
             { "Wake.RequestsTitle", "防睡进程与驱动" },
             { "Wake.RequestsName", "防睡请求" },
@@ -328,6 +338,7 @@ namespace PowerDesk.Core
             { "Error.Conflict", "原值或设备已变化，停止操作。请刷新核对。" },
             { "Error.RecoveryRequired", "写入结果待核实，请到策略页恢复快照。" },
             { "Error.Integrity", "备份或校验未通过。请检查快照状态。" },
+            { "Error.MirrorLag", "更改已提交，但公开快照镜像暂被其他程序占用，请稍后刷新核对。" },
             { "Error.ProcessFailed", "采集失败或报告格式不支持。" },
             { "Error.Denied", "授权取消或结果未确认，请刷新核对。" },
             { "Error.UseReportApi", "请使用报告采集接口" },
@@ -521,6 +532,16 @@ namespace PowerDesk.Core
             { "Sleep.EventsNone", "No matching events" },
             { "Sleep.TypeModernStandby", "Modern Standby" },
             { "Sleep.TypeSleep", "Sleep" },
+            { "Sleep.TypeConnectedStandby", "Connected Standby" },
+            { "Sleep.TypeScreenOff", "Screen Off" },
+            { "Sleep.TypeHibernate", "Hibernate" },
+            { "Sleep.OffenderDevice", "Device" },
+            { "Sleep.OffenderDriver", "Driver" },
+            { "Sleep.OffenderProcess", "Process" },
+            { "Sleep.OffenderService", "Service" },
+            { "Sleep.OffenderProcessor", "Processor" },
+            { "Sleep.OffenderNetworking", "Networking" },
+            { "Sleep.OffenderActivator", "Activator" },
 
             { "Wake.RequestsTitle", "Power Requests" },
             { "Wake.RequestsName", "Power requests" },
@@ -675,6 +696,7 @@ namespace PowerDesk.Core
             { "Error.Conflict", "Original value or device changed; stopped. Refresh to verify." },
             { "Error.RecoveryRequired", "Write result needs verification; recover snapshot on Plans & History." },
             { "Error.Integrity", "Backup or integrity check failed. Check snapshot state." },
+            { "Error.MirrorLag", "Change committed, but the public snapshot mirror is temporarily locked; refresh shortly to verify." },
             { "Error.ProcessFailed", "Collection failed or report format unsupported." },
             { "Error.Denied", "Authorization cancelled or unconfirmed; refresh to verify." },
             { "Error.UseReportApi", "Use the report collection API" },
@@ -746,7 +768,7 @@ namespace PowerDesk.Core
                         if (read <= 0) break;
                         offset += read;
                     }
-                    string raw = new UTF8Encoding(false, true).GetString(bytes, 0, offset).Trim();
+                    string raw = new UTF8Encoding(false, true).GetString(bytes, 0, offset).Trim('\uFEFF').Trim();
                     if (string.Equals(raw, "zh-CN", StringComparison.Ordinal)) return AppLanguage.ZhCn;
                     if (string.Equals(raw, "en-US", StringComparison.Ordinal)) return AppLanguage.EnUs;
                     return fallback;

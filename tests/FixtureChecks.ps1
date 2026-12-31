@@ -44,10 +44,15 @@ foreach ($workflow in 'ci','release') {
     }
 }
 $runner = Get-Content -LiteralPath (Join-Path $project '.github\scripts\Start-Checks.ps1') -Raw -Encoding UTF8
-if ($runner -cnotmatch 'GITHUB_OUTPUT' -or !$workflowOk) {
-    Write-Host '[FAIL] M4: workflow must select only the versioned, verified installer'
+$releaseYaml = Get-Content -LiteralPath (Join-Path $project '.github\workflows\release.yml') -Raw -Encoding UTF8
+if ($runner -cnotmatch 'GITHUB_OUTPUT' -or !$workflowOk -or
+    $releaseYaml -cnotmatch 'Get-FileHash' -or
+    $releaseYaml -cnotmatch "SHA256SUMS" -or
+    $releaseYaml -cnotmatch "Invalid release tag:" -or
+    $releaseYaml -cnotmatch "(?s)ErrorActionPreference\s*=\s*'Continue'.*?gh release view") {
+    Write-Host '[FAIL] M4: workflow must select only the versioned, verified installer and guard publish checks'
     $workflowOk = $false
-} else { Write-Host '[PASS] M4: workflows upload only the verified version and pin read-only actions' }
+} else { Write-Host '[PASS] M4: workflows upload only the verified version, guard PS 5.1 release view and re-verify SHA-256' }
 $readmeOk = $true
 foreach ($docName in 'README.md','README.zh-CN.md') {
     $docPath = Join-Path $project $docName
@@ -97,6 +102,55 @@ if ($ciYaml -notmatch 'Smoke-Installer\.ps1' -or
     }
 }
 if ($smokeOk) { Write-Host '[PASS] Goal 4: hosted-only installer smoke step wired and fails closed locally' }
+$releaseNotesOk = $false
+$extractScript = Join-Path $project '.github\scripts\Extract-ReleaseNotes.ps1'
+$notesTmp = Join-Path ([IO.Path]::GetTempPath()) ('PowerDesk-Notes-' + [Guid]::NewGuid().ToString('N'))
+$prevGhOut = $env:GITHUB_OUTPUT
+try {
+    [IO.Directory]::CreateDirectory($notesTmp) | Out-Null
+    $tmpLog = Join-Path $notesTmp 'CHANGELOG.md'
+    $tmpOut = Join-Path $notesTmp 'gh_output.txt'
+    $env:GITHUB_OUTPUT = $tmpOut
+    [IO.File]::WriteAllText($tmpLog, (@(
+        '# Changelog',
+        '',
+        '## v0.2.0-rc1 (2026-12-30)',
+        '',
+        '- Pre-release bullet MUST NOT match v0.2.0',
+        '',
+        '## v0.2.0 (2026-12-31)',
+        '',
+        '- Stable release bullet',
+        '',
+        '## v0.1.0 (2026-12-29)',
+        ''
+    ) -join "`n"), [Text.UTF8Encoding]::new($false))
+    Push-Location -LiteralPath $notesTmp
+    try {
+        & $extractScript -Tag 'v0.2.0' -OutFile 'sub\notes.md' -ChangelogPath 'CHANGELOG.md'
+        $extractedPath = Join-Path $notesTmp 'sub\notes.md'
+        if (!(Test-Path -LiteralPath $extractedPath -PathType Leaf)) { throw 'Relative -OutFile missed $PWD' }
+        $extracted = [IO.File]::ReadAllText($extractedPath, [Text.UTF8Encoding]::new($false))
+        if (!$extracted.Contains('Stable release bullet') -or $extracted.Contains('MUST NOT match')) {
+            throw 'Release notes section mismatch'
+        }
+        foreach ($badTag in 'v0.2.0-rc1','vv0.2.0','0.2.0') {
+            $tagRejected = $false
+            try { & $extractScript -Tag $badTag -OutFile 'sub\bad.md' -ChangelogPath 'CHANGELOG.md' }
+            catch { if ($_.Exception.Message -match 'Invalid release tag') { $tagRejected = $true } else { throw } }
+            if (!$tagRejected) { throw "Extract-ReleaseNotes accepted invalid tag $badTag" }
+        }
+        & $extractScript -Tag 'v9.9.9' -OutFile 'sub\notes.md' -ChangelogPath 'CHANGELOG.md'
+        if (Test-Path -LiteralPath $extractedPath) { throw 'Missing tag did not delete stale output file' }
+        $releaseNotesOk = $true
+    } finally {
+        Pop-Location
+    }
+} finally {
+    $env:GITHUB_OUTPUT = $prevGhOut
+    if (Test-Path -LiteralPath $notesTmp) { Remove-Item -LiteralPath $notesTmp -Recurse -Force }
+}
+if ($releaseNotesOk) { Write-Host '[PASS] BUG-13: Extract-ReleaseNotes resolves $PWD paths, enforces SemVer and skips rc headings' }
 $lines = @(& (Join-Path $project 'dist\PowerDesk.SelfTest.exe'))
 $testExit = $LASTEXITCODE
 $lines | ForEach-Object { Write-Host $_ }
@@ -112,14 +166,14 @@ $auditChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2B:' }).Cou
 $transactionChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] 2C:' }).Count
 $hardeningChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M2:' }).Count
 $stressChecks = @($lines | Where-Object { $_ -match '^\[(PASS|FAIL)\] M6:' }).Count
-$expectedUi = 18
-$total = 6 + $expectedUi + $checks
-$passed += 3 + [int]$workflowOk + [int]$readmeOk + [int]$smokeOk + $uiPassed
+$expectedUi = 20
+$total = 7 + $expectedUi + $checks
+$passed += 3 + [int]$workflowOk + [int]$readmeOk + [int]$smokeOk + [int]$releaseNotesOk + $uiPassed
 if ($uiExit -ne 0 -or $uiPassed -ne $expectedUi) { Write-Host '[FAIL] Offscreen WPF checks incomplete' }
 Write-Host ("FixtureChecks: {0}/{1} passed" -f $passed, $total)
-if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or !$readmeOk -or !$smokeOk -or
+if ($testExit -ne 0 -or $uiExit -ne 0 -or $uiPassed -ne $expectedUi -or !$readmeOk -or !$smokeOk -or !$releaseNotesOk -or
     $checks - $batteryChecks - $auditChecks - $transactionChecks - $hardeningChecks - $stressChecks -lt 25 -or
     $hardeningChecks -lt 14 -or $stressChecks -lt 33 -or
-    $batteryChecks -lt 10 -or $auditChecks -lt 19 -or $transactionChecks -lt 17 -or $passed -ne $total) {
+    $batteryChecks -lt 10 -or $auditChecks -lt 19 -or $transactionChecks -lt 20 -or $passed -ne $total) {
     throw 'Fixture checks failed.'
 }

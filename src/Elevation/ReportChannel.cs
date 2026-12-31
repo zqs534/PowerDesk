@@ -13,6 +13,7 @@ namespace PowerDesk.Elevation
         internal SleepSession[] Sessions;
         internal PowerRequest[] Requests;
         internal Guid Completed;
+        internal bool MirrorDegraded;
 
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
@@ -120,7 +121,11 @@ namespace PowerDesk.Elevation
                         WriteLabel(writer, Redactor.OwnerLabel(p.Owner));
                     }
                 }
-                else writer.Write(Completed.ToByteArray());
+                else
+                {
+                    writer.Write(Completed.ToByteArray());
+                    writer.Write((byte)(MirrorDegraded ? 1 : 0));
+                }
                 return data.ToArray();
             }
         }
@@ -177,7 +182,9 @@ namespace PowerDesk.Elevation
                 else
                 {
                     reply.Completed = new Guid(reader.ReadBytes(16));
-                    if (reply.Completed == Guid.Empty) throw new InvalidDataException();
+                    byte degraded = reader.ReadByte();
+                    if (reply.Completed == Guid.Empty || degraded > 1) throw new InvalidDataException();
+                    reply.MirrorDegraded = degraded == 1;
                 }
                 if (data.Position != data.Length) throw new InvalidDataException();
             }

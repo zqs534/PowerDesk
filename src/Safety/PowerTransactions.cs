@@ -49,38 +49,47 @@ namespace PowerDesk.Safety
                 using (store.Acquire())
                 {
                     store.Consume(nonce);
+                    store.MigrateLegacyRecords();
                     ChangeRecord[] records = store.List();
                     store.CheckIntents(records);
-                    if (restore)
+                    store.SyncPublicMirrors();
+                    try
                     {
-                        ChangeRecord selected = records.SingleOrDefault(r => r.Fingerprint == digest && r.Diff.Device == device);
-                        if (selected == null || !selected.Restorable) return Stop(ErrorCode.InvalidState);
-                        if (records.Any(r => r.Id != selected.Id && r.Interrupted)) return Stop(ErrorCode.RecoveryRequired);
-                        if (records.TakeWhile(r => r.Id != selected.Id).Any(r => r.Restorable &&
-                            SameIndex(r.Diff, selected.Diff))) return Stop(ErrorCode.Conflict);
-                        return Restore(selected);
+                        if (restore)
+                        {
+                            ChangeRecord selected = records.SingleOrDefault(r => r.Fingerprint == digest && r.Diff.Device == device);
+                            if (selected == null || !selected.Restorable) return Stop(ErrorCode.InvalidState);
+                            if (records.Any(r => r.Id != selected.Id && r.Interrupted)) return Stop(ErrorCode.RecoveryRequired);
+                            if (records.TakeWhile(r => r.Id != selected.Id).Any(r => r.Restorable &&
+                                SameIndex(r.Diff, selected.Diff))) return Stop(ErrorCode.Conflict);
+                            return Restore(selected);
+                        }
+                        if (records.Any(r => r.Interrupted)) return Stop(ErrorCode.RecoveryRequired);
+                        // A damaged rollback chain cannot be buried under a new snapshot.
+                        foreach (ChangeRecord previous in records.Where(r => r.Restorable)) Verify(previous);
+                        PowerDiff diff = power.Candidates(device).SingleOrDefault(c => c.Device == device && c.Fingerprint == digest);
+                        string name;
+                        if (diff == null || Live(diff, out name) != diff.Before) return Stop(ErrorCode.Conflict);
+                        ChangeRecord prior = records.FirstOrDefault(r => r.Restorable && SameIndex(r.Diff, diff));
+                        DateTime now = DateTime.UtcNow;
+                        // Reverse-order rollback is defined by creation time. Never
+                        // let a clock adjustment insert an operation below its parent.
+                        if (prior != null && (prior.Diff.After != diff.Before || prior.Created >= now))
+                            return Stop(ErrorCode.Conflict);
+                        if (!power.Export(diff.Plan, store.Backup(nonce))) return Stop(ErrorCode.Storage);
+                        ChangeRecord created = store.Save(new ChangeRecord(nonce, now, diff,
+                            store.Hash(nonce), SnapshotState.Created));
+                        if (Live(diff, out name) != diff.Before) return Stop(ErrorCode.Conflict);
+                        if (!confirm(created, name, false)) return Stop(ErrorCode.Denied);
+                        Verify(created);
+                        if (Live(diff, out name) != diff.Before) return Stop(ErrorCode.Conflict);
+                        ChangeRecord locked = store.Save(created.At(SnapshotState.Locked));
+                        return CommitChange(locked, false, diff.Before);
                     }
-                    if (records.Any(r => r.Interrupted)) return Stop(ErrorCode.RecoveryRequired);
-                    // A damaged rollback chain cannot be buried under a new snapshot.
-                    foreach (ChangeRecord previous in records.Where(r => r.Restorable)) Verify(previous);
-                    PowerDiff diff = power.Candidates(device).SingleOrDefault(c => c.Device == device && c.Fingerprint == digest);
-                    string name;
-                    if (diff == null || Live(diff, out name) != diff.Before) return Stop(ErrorCode.Conflict);
-                    ChangeRecord prior = records.FirstOrDefault(r => r.Restorable && SameIndex(r.Diff, diff));
-                    DateTime now = DateTime.UtcNow;
-                    // Reverse-order rollback is defined by creation time. Never
-                    // let a clock adjustment insert an operation below its parent.
-                    if (prior != null && (prior.Diff.After != diff.Before || prior.Created >= now))
-                        return Stop(ErrorCode.Conflict);
-                    if (!power.Export(diff.Plan, store.Backup(nonce))) return Stop(ErrorCode.Storage);
-                    ChangeRecord created = store.Save(new ChangeRecord(nonce, now, diff,
-                        store.Hash(nonce), SnapshotState.Created));
-                    if (Live(diff, out name) != diff.Before) return Stop(ErrorCode.Conflict);
-                    if (!confirm(created, name, false)) return Stop(ErrorCode.Denied);
-                    Verify(created);
-                    if (Live(diff, out name) != diff.Before) return Stop(ErrorCode.Conflict);
-                    ChangeRecord locked = store.Save(created.At(SnapshotState.Locked));
-                    return CommitChange(locked, false, diff.Before);
+                    finally
+                    {
+                        if (store.MirrorDegraded) store.SyncPublicMirrors();
+                    }
                 }
             }
             catch (Exception) { return Stop(ErrorCode.Integrity); }

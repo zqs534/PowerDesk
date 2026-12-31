@@ -83,7 +83,10 @@ jobs:
           Set-StrictMode -Version Latest
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
-          $version = $tag.TrimStart('v')
+          if ($tag -cnotmatch '\Av(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z') {
+            throw "Invalid release tag: $tag"
+          }
+          $version = $tag.Substring(1)
           $names = @('PowerDesk.exe', "PowerDesk-Setup-$version.exe", 'SHA256SUMS.txt')
           $assets = @()
           foreach ($name in $names) {
@@ -96,14 +99,29 @@ jobs:
             }
             $assets += $candidate
           }
+          $expectedLines = @()
+          foreach ($bin in @($assets[0], $assets[1])) {
+            $hash = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash.ToLowerInvariant()
+            $expectedLines += "$hash  $([IO.Path]::GetFileName($bin))"
+          }
+          $actualLines = @(Get-Content -LiteralPath $assets[2] -Encoding ASCII)
+          if ($actualLines.Count -ne 2 -or $actualLines[0] -cne $expectedLines[0] -or $actualLines[1] -cne $expectedLines[1]) {
+            throw 'Downloaded release asset SHA-256 verification failed.'
+          }
           $notesFile = $null
           if ($env:NOTES_FOUND -ceq 'true') {
             $match = Get-ChildItem -Path 'release-meta' -Filter 'release-notes.md' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($match) { $notesFile = $match.FullName }
           }
           $exists = $false
-          & gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          $previousErrorAction = $ErrorActionPreference
+          try {
+            $ErrorActionPreference = 'Continue'
+            & gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } finally {
+            $ErrorActionPreference = $previousErrorAction
+          }
           if ($exists) {
             if ($notesFile) {
               & gh release edit $tag --title "PowerDesk $tag" --notes-file $notesFile

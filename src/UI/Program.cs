@@ -58,7 +58,7 @@ namespace PowerDesk.UI
         private readonly CapacityChart chart = new CapacityChart();
         private BatteryInfo[] live = new BatteryInfo[0], packs = new BatteryInfo[0];
         private BatteryReport report;
-        private DateTime? collected;
+        private DateTime? collected, probedAt;
         private string error;
         private bool reading, collecting, closed, attempted, probing, stopped, refreshQueued;
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
@@ -87,7 +87,7 @@ namespace PowerDesk.UI
             Window.Activated += delegate { Refresh(); };
             Window.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
             {
-                if (authorizing) { e.Cancel = true; notice = Strings.Get("Review.ClosingWhileAuthorizing"); ShowPage(); }
+                if (authorizing) { e.Cancel = true; notice = "Review.ClosingWhileAuthorizing"; ShowPage(); }
             };
             Window.PreviewKeyDown += delegate(object sender, System.Windows.Input.KeyEventArgs e)
             {
@@ -107,7 +107,15 @@ namespace PowerDesk.UI
 
         internal bool HandleKey(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers)
         {
-            if (authorizing) return false;
+            bool dropDownOpen = Find<ComboBox>("Packs").IsDropDownOpen ||
+                Find<ComboBox>("Plans").IsDropDownOpen ||
+                Find<ComboBox>("Presets").IsDropDownOpen;
+            return HandleKeyCore(key, modifiers, dropDownOpen);
+        }
+
+        internal bool HandleKeyCore(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers, bool dropDownOpen)
+        {
+            if (authorizing || dropDownOpen) return false;
             if (key == System.Windows.Input.Key.F5 &&
                 modifiers == System.Windows.Input.ModifierKeys.None &&
                 Find<Button>("Refresh").IsEnabled)
@@ -115,7 +123,9 @@ namespace PowerDesk.UI
                 failed = false; notice = null; Refresh(); InspectAsync();
                 return true;
             }
-            if (key == System.Windows.Input.Key.Escape && review != null)
+            if (key == System.Windows.Input.Key.Escape &&
+                modifiers == System.Windows.Input.ModifierKeys.None &&
+                review != null)
             {
                 CancelReview(); Refresh();
                 return true;
@@ -274,7 +284,7 @@ namespace PowerDesk.UI
                 error = null;
                 attempted = false;
             }
-            Set("Updated", Strings.Format("Common.UpdatedAt", DateTime.Now.ToString("HH:mm:ss")));
+            probedAt = DateTime.Now;
             Render();
             Controls();
             if (!Window.IsLoaded || machine.HasBattery == false) return;
@@ -319,9 +329,11 @@ namespace PowerDesk.UI
                     collected = DateTime.Now;
                     error = null;
                 }
-                else error = result.Message;
+                else error = result.Error == ErrorCode.Timeout ? "Error.BatteryTimeout" :
+                    result.Error == ErrorCode.InvalidInput ? "Error.BatteryInvalid" :
+                    result.Error == ErrorCode.OutputLimit ? "Error.BatteryTooLarge" : "Overview.ReportFailed";
             }
-            catch (Exception) { if (version == generation) error = Strings.Get("Overview.ReportFailed"); }
+            catch (Exception) { if (version == generation) error = "Overview.ReportFailed"; }
             finally
             {
                 collecting = false;
@@ -385,7 +397,7 @@ namespace PowerDesk.UI
             string stamp = collected.HasValue ? Strings.Format("Overview.CollectedAt", collected.Value.ToString("MM-dd HH:mm:ss")) :
                 Strings.Get("Overview.NotCollected");
             Set("ReportStatus", absent ? Strings.Get("Overview.ReportAbsent") : collecting ? Strings.Get("Overview.ReportCollecting") :
-                error == null ? stamp : Redactor.SafeText(error) + (collected.HasValue ? " · " + stamp : ""));
+                error == null ? stamp : Redactor.SafeText(Strings.Get(error)) + (collected.HasValue ? " · " + stamp : ""));
             ShowPage();
         }
 

@@ -293,6 +293,63 @@ namespace PowerDesk.Tests
                 Require(PowerInspection.HasDuplicatePlans(new[] { new PowerPlan(Original, "A"), new PowerPlan(Original, "A") }) &&
                     !PowerInspection.HasDuplicatePlans(new[] { new PowerPlan(Original, "A"), new PowerPlan(Other, "B") }), "duplicate plans");
             });
+            Check("2C: SyncPublicMirrors heals degraded mirrors and VerifyCompletedMirror separates lag from tampering", delegate
+            {
+                FakePower p = new FakePower(false);
+                ChangeRecord applied = Value(p.Apply());
+                string publicXml = Path.Combine(p.Root, applied.Id.ToString("N") + ".xml");
+                ChangeRecord rolled;
+                using (FileStream hold = new FileStream(publicXml, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    rolled = Value(p.Open().Rollback(applied));
+                    Require(p.Store.MirrorDegraded && rolled.State == SnapshotState.RolledBack &&
+                        p.Store.ListPublic().Single().State == SnapshotState.Applied, "mirror should lag while locked");
+                    var lagReply = new ReportChannel { Completed = applied.Id, MirrorDegraded = true };
+                    Require(ElevationBroker.VerifyCompletedMirror(ElevationAction.RollbackPolicy, Guid.NewGuid(),
+                        applied.Fingerprint, lagReply, () => p.Store.ListPublic()).Error == ErrorCode.Unavailable,
+                        "degraded lag misreported");
+                    var tampered = new ReportChannel { Completed = applied.Id, MirrorDegraded = false };
+                    Require(ElevationBroker.VerifyCompletedMirror(ElevationAction.RollbackPolicy, Guid.NewGuid(),
+                        new string('0', 64), tampered, () => p.Store.ListPublic()).Error == ErrorCode.Integrity,
+                        "tampered digest accepted");
+                }
+                Require(p.Store.SyncPublicMirrors() && !p.Store.MirrorDegraded &&
+                    p.Store.ListPublic().Single().State == SnapshotState.RolledBack, "mirror did not reconcile");
+                var okReply = new ReportChannel { Completed = applied.Id, MirrorDegraded = false };
+                Require(ElevationBroker.VerifyCompletedMirror(ElevationAction.RollbackPolicy, Guid.NewGuid(),
+                    applied.Fingerprint, okReply, () => p.Store.ListPublic()).Success, "synced mirror rejected");
+                var encoded = okReply.Encode(ElevationAction.RollbackPolicy);
+                var decoded = ReportChannel.Decode(ElevationAction.RollbackPolicy, encoded);
+                Require(decoded.Completed == applied.Id && !decoded.MirrorDegraded, "channel roundtrip");
+            });
+            Check("2C: v0.1.0 legacy snapshot layout migrates into Private and supports rollback and new writes", delegate
+            {
+                FakePower p = new FakePower(false);
+                ChangeRecord applied = Value(p.Apply());
+                string privateXml = Path.Combine(p.Store.Private, applied.Id.ToString("N") + ".xml");
+                string marker = Path.Combine(p.Store.Private, ".journal.v2");
+                File.Delete(privateXml);
+                File.Delete(marker);
+                Require(p.Store.List().Length == 0 && p.Store.ListPublic().Length == 1, "legacy fixture setup");
+                ChangeRecord rolled = Value(p.Open().Rollback(applied));
+                Require(rolled.State == SnapshotState.RolledBack && File.Exists(privateXml) &&
+                    File.Exists(marker) && p.Current == p.Diff.Before, "legacy migration rollback");
+                ChangeRecord next = Value(p.Apply());
+                Require(next.State == SnapshotState.Applied && p.Current == p.Diff.After, "post-migration apply");
+            });
+            Check("2C: IsProtectedLocation enforces fixed local drive, ancestor ACLs, trailing slash and file ACL", delegate
+            {
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                Require(ChangeStore.IsProtectedLocation(pf) && ChangeStore.IsProtectedLocation(pf + "\\"), "Program Files trailing slash");
+                Require(!ChangeStore.IsProtectedLocation(Path.GetPathRoot(pf)), "bare drive root accepted");
+                Require(!ChangeStore.IsProtectedLocation(@"\\localhost\c$\Program Files"), "UNC path accepted");
+                Require(!ChangeStore.IsProtectedLocation(Folder()), "user-writable folder accepted");
+                string tempExe = Path.Combine(Folder(), "sample.exe");
+                File.WriteAllText(tempExe, "fixture");
+                Require(!ChangeStore.IsProtectedExecutable(tempExe), "user-writable exe accepted");
+                Require(ChangeStore.IsProtectedExecutable(Path.Combine(Environment.SystemDirectory, "cmd.exe")),
+                    "system cmd.exe rejected");
+            });
         }
     }
 }

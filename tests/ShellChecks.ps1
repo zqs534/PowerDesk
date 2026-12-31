@@ -703,6 +703,86 @@ try {
         throw 'Shortcut tooltips missing'
     }
     Write-Host '[PASS] Goal 3: redacted clipboard summary, factual sleep hints, Ctrl+1..4/F5/Esc shortcuts and long plan tooltip'
+    # BUG-14 & GAP-10: live language switch re-translates active notice, Updated, report error, clipboard COM error and Chinese SleepStudy types
+    $setLang.Invoke($shell, [object[]]@($zhLang, $false))
+    $window.FindName('Policy').IsChecked = $true
+    $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $setLang.Invoke($shell, [object[]]@($enLang, $false))
+    if (!$window.FindName('Battery').Text.Contains('Not applied')) {
+        throw 'Active Dry-Run notice stayed in previous language after toggle'
+    }
+    $window.FindName('Cancel').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $type.GetField('ClipboardWriter', $flags).SetValue($shell, [Action[string]]{
+        param($text)
+        throw [Runtime.InteropServices.COMException]::new('CLIPBRD_E_CANT_OPEN', -2147221040)
+    })
+    $window.FindName('Sleep').IsChecked = $true
+    $setLang.Invoke($shell, [object[]]@($zhLang, $false))
+    $window.FindName('CopySummary').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if (-not $type.GetField('failed', $flags).GetValue($shell) -or $window.FindName('Battery').Text.Contains('Copy failed')) {
+        throw 'Clipboard COMException did not degrade to localized zh-CN error notice'
+    }
+    $setLang.Invoke($shell, [object[]]@($enLang, $false))
+    if (!$window.FindName('Battery').Text.Contains('Copy failed')) {
+        throw 'Clipboard error notice did not re-translate to en-US'
+    }
+    $type.GetField('ClipboardWriter', $flags).SetValue($shell, $null)
+    Set-ShellField 'probedAt' ([datetime]::new(2026,4,30,18,5,6))
+    Set-ShellField 'error' 'Error.BatteryTimeout'
+    $window.FindName('Overview').IsChecked = $true
+    $setLang.Invoke($shell, [object[]]@($zhLang, $false))
+    $zhUpdated = $window.FindName('Updated').Text
+    $zhErr = $window.FindName('ReportStatus').Text
+    $setLang.Invoke($shell, [object[]]@($enLang, $false))
+    if ($window.FindName('Updated').Text -ceq $zhUpdated -or !$window.FindName('Updated').Text.Contains('18:05:06') -or
+        $window.FindName('ReportStatus').Text -ceq $zhErr -or !$window.FindName('ReportStatus').Text.Contains('timed out')) {
+        throw 'Overview Updated timestamp or report error stayed in previous language'
+    }
+    Set-ShellField 'error' $null
+    $zhStudyReader = [IO.File]::OpenText((Join-Path $PSScriptRoot 'fixtures\sleep-zh.xml'))
+    try { $zhStudyRows = $sleepParser.Parse($zhStudyReader).Value } finally { $zhStudyReader.Dispose() }
+    $zhStudyArr = [Array]::CreateInstance($assembly.GetType('PowerDesk.Core.SleepSession'), $zhStudyRows.Count)
+    $zhStudyRows.CopyTo($zhStudyArr, 0)
+    Set-ShellField 'sessions' $zhStudyArr
+    $window.FindName('Sleep').IsChecked = $true
+    $type.GetMethod('UpdateLists',$flags).Invoke($shell,$null)
+    $window.FindName('Timeline').SelectedIndex = 0
+    $zhRowText = $window.FindName('Timeline').Items[0].Children[$window.FindName('Timeline').Items[0].Children.Count-1].Text
+    $zhOffText = $window.FindName('Offenders').Items[0].Children[$window.FindName('Offenders').Items[0].Children.Count-1].Text
+    if ($zhRowText -cne 'Modern Standby' -or !$zhOffText.Contains('Device')) {
+        throw "Chinese SleepStudy types leaked into en-US UI: row=$zhRowText off=$zhOffText"
+    }
+    $setLang.Invoke($shell, [object[]]@($zhLang, $false))
+    Write-Host '[PASS] BUG-14: hot language switch re-translates notice, Updated, error, COMException fallback and Chinese SleepStudy types'
+    # BUG-16: open ComboBox suppresses hotkeys, Escape requires no modifiers, exporting notice survives tab switch
+    $handleKeyCore = $type.GetMethod('HandleKeyCore', $flags)
+    $window.FindName('Policy').IsChecked = $true
+    # Offscreen unshown WPF windows coerce ComboBox.IsDropDownOpen to false until Loaded;
+    # exercise the shared guard directly to keep the test side-effect free (no live PowerInspection).
+    if ($handleKeyCore.Invoke($shell, [object[]]@([Windows.Input.Key]::F5, $noMod, $true)) -or
+        $handleKeyCore.Invoke($shell, [object[]]@([Windows.Input.Key]::D1, $ctrlMod, $true)) -or
+        $handleKeyCore.Invoke($shell, [object[]]@([Windows.Input.Key]::Escape, $noMod, $true))) {
+        throw 'Hotkeys fired while ComboBox dropdown was open'
+    }
+    $window.FindName('Preview').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if ($handleKey.Invoke($shell, [object[]]@([Windows.Input.Key]::Escape, $ctrlMod)) -or
+        $window.FindName('Review').Visibility -ne 'Visible') {
+        throw 'Modified Ctrl+Escape cancelled Dry-Run review'
+    }
+    if (-not $handleKey.Invoke($shell, [object[]]@([Windows.Input.Key]::Escape, $noMod)) -or
+        $window.FindName('Review').Visibility -ne 'Collapsed') {
+        throw 'Unmodified Escape did not cancel Dry-Run review'
+    }
+    Set-ShellField 'exporting' $true
+    Set-ShellField 'notice' 'Notice.Exporting'
+    $window.FindName('Wake').IsChecked = $true
+    if ($type.GetField('notice', $flags).GetValue($shell) -cne 'Notice.Exporting') {
+        throw 'Tab switch wiped active exporting notice'
+    }
+    Set-ShellField 'exporting' $false
+    Set-ShellField 'notice' $null
+    Set-ShellField 'sessions' $goal3Sessions
+    Write-Host '[PASS] BUG-16: open ComboBox guards hotkeys, Escape checks modifiers and tab switch preserves exporting notice'
     # Goal 4: deterministic async concurrency, language switch during refresh, and window close cancellation
     $fw = @('Framework64', 'Framework') | ForEach-Object {
         Join-Path ([Environment]::GetFolderPath('Windows')) ("Microsoft.NET\{0}\v4.0.30319" -f $_)

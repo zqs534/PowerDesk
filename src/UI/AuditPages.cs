@@ -160,7 +160,7 @@ namespace PowerDesk.UI
                 machine.ActivePlan == null || machine.ActivePlan.Id != review.Diff.Plan))
             {
                 staleReview = true;
-                notice = Strings.Get("Review.NoticeStale");
+                notice = "Review.NoticeStale";
                 ShowPage();
             }
             ButtonNamed("Approve").IsEnabled = review != null && !authorizing && !staleReview;
@@ -229,16 +229,17 @@ namespace PowerDesk.UI
                 review = new ReviewTicket(diff, restore);
                 RenderReview();
                 Find<Border>("Review").Visibility = Visibility.Visible;
-                notice = Strings.Get("Review.NoticeNotWritten");
+                notice = "Review.NoticeNotWritten";
                 ShowPage();
                 Controls();
             }
-            catch (Exception) { CancelReview(); failed = true; notice = Strings.Get("Review.NoticeVerifyFailed"); ShowPage(); }
+            catch (Exception) { CancelReview(); failed = true; notice = "Review.NoticeVerifyFailed"; ShowPage(); }
         }
 
         private void CancelReview()
         {
-            if (review != null) review.Dispose();
+            if (review == null) return;
+            review.Dispose();
             review = null;
             staleReview = false;
             failed = false;
@@ -254,7 +255,7 @@ namespace PowerDesk.UI
             if (write && (review == null || machine.IsAdministrator != false || machine.ActivePlan == null ||
                 machine.ActivePlan.Id != review.Diff.Plan)) return;
             authorizing = true;
-            notice = Strings.Get("Notice.Authorizing");
+            notice = "Notice.Authorizing";
             Controls();
             ShowPage();
             string message;
@@ -263,7 +264,7 @@ namespace PowerDesk.UI
             {
                 string digest = write ? review.Lock() : null;
                 var result = await Task.Run(() => ElevationBroker.Exchange(action, digest));
-                if (!result.Success) { message = result.Message; errorResult = true; }
+                if (!result.Success) { message = ElevationBroker.ErrorKey(result.Error); errorResult = true; }
                 else if (action == ElevationAction.SleepStudy)
                 {
                     sessions = result.Value.Sessions; studyAt = DateTime.Now; message = null;
@@ -272,9 +273,9 @@ namespace PowerDesk.UI
                 {
                     requests = result.Value.Requests; requestsAt = DateTime.Now; message = null;
                 }
-                else message = Strings.Get(review != null && review.Restore != null ? "Notice.VerifiedRestore" : "Notice.VerifiedApply");
+                else message = review != null && review.Restore != null ? "Notice.VerifiedRestore" : "Notice.VerifiedApply";
             }
-            catch (Exception) { message = Strings.Get("Notice.Unconfirmed"); errorResult = true; }
+            catch (Exception) { message = "Notice.Unconfirmed"; errorResult = true; }
             authorizing = false;
             if (closed) { TryShutdown(); return; }
             CancelReview();
@@ -305,12 +306,12 @@ namespace PowerDesk.UI
                 Action<string> writer = ClipboardWriter ?? Clipboard.SetText;
                 writer(summary);
                 failed = false;
-                notice = Strings.Get("Notice.CopiedSummary");
+                notice = "Notice.CopiedSummary";
             }
             catch (Exception)
             {
                 failed = true;
-                notice = Strings.Get("Notice.CopyFailed");
+                notice = "Notice.CopyFailed";
             }
             if (!closed) { Controls(); ShowPage(); }
         }
@@ -331,7 +332,7 @@ namespace PowerDesk.UI
             }
             catch (Exception)
             {
-                failed = true; notice = Strings.Get("Notice.ExportDialogError");
+                failed = true; notice = "Notice.ExportDialogError";
                 if (!closed) ShowPage();
             }
         }
@@ -349,7 +350,7 @@ namespace PowerDesk.UI
             };
             exporting = true;
             failed = false;
-            notice = Strings.Get("Notice.Exporting");
+            notice = "Notice.Exporting";
             Controls();
             ShowPage();
             try
@@ -358,9 +359,9 @@ namespace PowerDesk.UI
                 await Task.Run(() => data.Export(path, string.Equals(System.IO.Path.GetExtension(path),
                     ".json", StringComparison.OrdinalIgnoreCase)));
                 failed = false;
-                notice = Strings.Get("Notice.Exported");
+                notice = "Notice.Exported";
             }
-            catch (Exception) { failed = true; notice = Strings.Get("Notice.ExportFailed"); }
+            catch (Exception) { failed = true; notice = "Notice.ExportFailed"; }
             finally
             {
                 exporting = false;
@@ -429,6 +430,8 @@ namespace PowerDesk.UI
                 }
                 foreach (string key in new[] { "Highlight", "Description", "Health", "Voltage", "Standby", "Battery" })
                     Find<TextBlock>(key).ToolTip = Find<TextBlock>(key).Text;
+                Set("Updated", probedAt.HasValue ? Strings.Format("Common.UpdatedAt", probedAt.Value.ToString("HH:mm:ss")) :
+                    Strings.Get("Common.Reading"));
                 return;
             }
             Choices("Packs").Visibility = Visibility.Collapsed;
@@ -492,7 +495,7 @@ namespace PowerDesk.UI
                     Find<TextBlock>("Label" + i).ToolTip = Strings.Format("Policy.LabelAcTooltip", key.Name);
                 }
             }
-            string line = notice ?? (inspecting ? Strings.Get("Notice.Inspecting") : status);
+            string line = notice != null ? Strings.Get(notice) : (inspecting ? Strings.Get("Notice.Inspecting") : status);
             Set("Battery", line);
             Find<TextBlock>("Battery").ToolTip = line;
             Set("Updated", inspected.HasValue ? Strings.Format("Common.ReadAt", inspected.Value.ToString("HH:mm:ss")) :
@@ -533,6 +536,45 @@ namespace PowerDesk.UI
             Rows(list).Items.Add(row);
         }
 
+        private static string LocalizeSessionType(string type)
+        {
+            if (string.IsNullOrWhiteSpace(type)) return Strings.Get("Common.Unknown");
+            string t = type.Trim();
+            if (t.Equals("Modern Standby", StringComparison.OrdinalIgnoreCase) || t == "现代待机")
+                return Strings.Get("Sleep.TypeModernStandby");
+            if (t.Equals("Sleep", StringComparison.OrdinalIgnoreCase) || t == "睡眠")
+                return Strings.Get("Sleep.TypeSleep");
+            if (t.Equals("Connected Standby", StringComparison.OrdinalIgnoreCase) ||
+                t.Equals("ConnectedStandby", StringComparison.OrdinalIgnoreCase))
+                return Strings.Get("Sleep.TypeConnectedStandby");
+            if (t.Equals("Screen Off", StringComparison.OrdinalIgnoreCase))
+                return Strings.Get("Sleep.TypeScreenOff");
+            if (t.Equals("Hibernate", StringComparison.OrdinalIgnoreCase))
+                return Strings.Get("Sleep.TypeHibernate");
+            return Redactor.Label(t);
+        }
+
+        private static string LocalizeOffenderType(string type)
+        {
+            if (string.IsNullOrWhiteSpace(type)) return Strings.Get("Common.Unknown");
+            string t = type.Trim();
+            if (t.Equals("Device", StringComparison.OrdinalIgnoreCase) || t == "设备")
+                return Strings.Get("Sleep.OffenderDevice");
+            if (t.Equals("Driver", StringComparison.OrdinalIgnoreCase) || t == "驱动程序")
+                return Strings.Get("Sleep.OffenderDriver");
+            if (t.Equals("Process", StringComparison.OrdinalIgnoreCase) || t == "进程")
+                return Strings.Get("Sleep.OffenderProcess");
+            if (t.Equals("Service", StringComparison.OrdinalIgnoreCase) || t == "服务")
+                return Strings.Get("Sleep.OffenderService");
+            if (t.Equals("Processor", StringComparison.OrdinalIgnoreCase) || t == "处理器")
+                return Strings.Get("Sleep.OffenderProcessor");
+            if (t.Equals("Networking", StringComparison.OrdinalIgnoreCase) || t == "网络")
+                return Strings.Get("Sleep.OffenderNetworking");
+            if (t.Equals("Activator", StringComparison.OrdinalIgnoreCase) || t == "激活器")
+                return Strings.Get("Sleep.OffenderActivator");
+            return Redactor.Label(t);
+        }
+
         private void SleepDetails()
         {
             int i = Rows("Timeline").SelectedIndex;
@@ -547,7 +589,7 @@ namespace PowerDesk.UI
             else
                 foreach (Offender o in item.Offenders.OrderByDescending(o => o.ActivePercent))
                     AddCells("Offenders", false, new[] { 47, 60, 0 }, Percent(o.ActivePercent), Duration(o.ActiveTime),
-                        Redactor.OwnerLabel(o.Name) + "  ·  " + Redactor.Label(o.Type));
+                        Redactor.OwnerLabel(o.Name) + "  ·  " + LocalizeOffenderType(o.Type));
             PowerEvent[] log = inspection == null ? null : inspection.Events;
             bool match = item != null && item.Start.HasValue && item.End.HasValue;
             Set("EventTitle", Strings.Get(match ? "Sleep.EventTitleMatched" : "Sleep.EventTitle"));
@@ -595,8 +637,7 @@ namespace PowerDesk.UI
                         Time(s.Start) + " → " + end, Duration(s.Duration),
                         (s.EnergyChangeMWh.HasValue ? s.EnergyChangeMWh + " mWh" : Strings.Get("Common.Unknown")) + "  " +
                         Percent(s.EnergyChangePercent), "DRIPS " + Percent(s.DripsPercent),
-                        s.Type == "Modern Standby" ? Strings.Get("Sleep.TypeModernStandby") :
-                        s.Type == "Sleep" ? Strings.Get("Sleep.TypeSleep") : Redactor.Label(s.Type));
+                        LocalizeSessionType(s.Type));
                 }
                 Rows("Timeline").SelectedIndex = preserveSelection && oldTimeline >= 0 && oldTimeline < sessions.Length ? oldTimeline : 0;
             }

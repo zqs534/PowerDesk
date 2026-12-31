@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.AccessControl;
@@ -40,37 +41,63 @@ namespace PowerDesk.Safety
 
         internal bool MirrorDegraded { get; private set; }
 
+        private static bool IsProtectedAcl(FileSystemSecurity acl)
+        {
+            IdentityReference owner = acl.GetOwner(typeof(SecurityIdentifier));
+            if (owner == null || (!owner.Equals(Administrators) && !owner.Equals(SystemAccount) &&
+                !owner.Equals(TrustedInstaller)))
+                return false;
+            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (rule.AccessControlType != AccessControlType.Allow) continue;
+                if (rule.IdentityReference.Equals(Administrators) || rule.IdentityReference.Equals(SystemAccount) ||
+                    rule.IdentityReference.Equals(TrustedInstaller)) continue;
+                if (rule.IdentityReference.Equals(CreatorOwner) &&
+                    (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                // NTFS inherit-only ACEs on Program Files may encode GENERIC_READ | GENERIC_EXECUTE (0xA0000000).
+                const uint allowedRead = (uint)(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize) | 0xA0000000u;
+                if (((uint)rule.FileSystemRights & ~allowedRead) != 0)
+                    return false;
+            }
+            return true;
+        }
+
         internal static bool IsProtectedLocation(string directory)
         {
             if (string.IsNullOrWhiteSpace(directory)) return false;
             try
             {
                 string full = Path.GetFullPath(directory);
-                if (!Path.IsPathRooted(full) || !Directory.Exists(full)) return false;
                 string rootPath = Path.GetPathRoot(full);
-                for (string cursor = full; !string.IsNullOrEmpty(cursor) &&
+                if (string.IsNullOrEmpty(rootPath) || rootPath.Length != 3 ||
+                    !((rootPath[0] >= 'A' && rootPath[0] <= 'Z') || (rootPath[0] >= 'a' && rootPath[0] <= 'z')) ||
+                    rootPath[1] != ':' || rootPath[2] != '\\')
+                    return false;
+                if (new DriveInfo(rootPath).DriveType != DriveType.Fixed) return false;
+                string trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (trimmed.Length <= 2 || !Directory.Exists(trimmed)) return false;
+                for (string cursor = trimmed; !string.IsNullOrEmpty(cursor) &&
                     !string.Equals(cursor, rootPath, StringComparison.OrdinalIgnoreCase);
                     cursor = Path.GetDirectoryName(cursor))
                 {
                     if ((File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0) return false;
-                }
-                DirectorySecurity acl = Directory.GetAccessControl(full);
-                IdentityReference owner = acl.GetOwner(typeof(SecurityIdentifier));
-                if (!owner.Equals(Administrators) && !owner.Equals(SystemAccount) && !owner.Equals(TrustedInstaller))
-                    return false;
-                foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-                {
-                    if (rule.AccessControlType != AccessControlType.Allow) continue;
-                    if (rule.IdentityReference.Equals(Administrators) || rule.IdentityReference.Equals(SystemAccount) ||
-                        rule.IdentityReference.Equals(TrustedInstaller)) continue;
-                    if (rule.IdentityReference.Equals(CreatorOwner) &&
-                        (rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
-                    // NTFS inherit-only ACEs on Program Files may encode GENERIC_READ | GENERIC_EXECUTE (0xA0000000).
-                    const uint allowedRead = (uint)(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize) | 0xA0000000u;
-                    if (((uint)rule.FileSystemRights & ~allowedRead) != 0)
-                        return false;
+                    if (!IsProtectedAcl(Directory.GetAccessControl(cursor))) return false;
                 }
                 return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        internal static bool IsProtectedExecutable(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            try
+            {
+                string full = Path.GetFullPath(filePath);
+                if (!File.Exists(full)) return false;
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) return false;
+                if (!IsProtectedLocation(Path.GetDirectoryName(full))) return false;
+                return IsProtectedAcl(File.GetAccessControl(full));
             }
             catch (Exception) { return false; }
         }
@@ -78,7 +105,7 @@ namespace PowerDesk.Safety
         internal static bool RunningFromProtectedLocation()
         {
             System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly();
-            return entry != null && IsProtectedLocation(Path.GetDirectoryName(entry.Location));
+            return entry != null && IsProtectedExecutable(entry.Location);
         }
 
         private static void CheckAcl(string path, bool directory, bool allowRead)
@@ -412,11 +439,124 @@ namespace PowerDesk.Safety
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
+        private string JournalMarker() { return Path.Combine(Private, ".journal.v2"); }
+
+        private void EnsureJournalMarker()
+        {
+            string path = JournalMarker();
+            if (File.Exists(path)) return;
+            try
+            {
+                using (FileStream file = trusted ? CreateProtected(path, false) :
+                    new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    file.WriteByte(2);
+                    file.Flush(true);
+                }
+            }
+            catch (IOException)
+            {
+                if (!File.Exists(path)) throw;
+            }
+        }
+
+        // One-time verified upgrade from v0.1.0 (where XML records lived in root while
+        // .pow backups and .intent receipts lived in Private). Never runs after the v2 marker exists.
+        internal int MigrateLegacyRecords()
+        {
+            if (File.Exists(JournalMarker())) return 0;
+            if (Directory.GetFiles(Private, "*.xml").Length > 0)
+            {
+                EnsureJournalMarker();
+                return 0;
+            }
+            string[] publicFiles = Directory.GetFiles(root, "*.xml");
+            if (publicFiles.Length == 0) return 0;
+            int migrated = 0;
+            foreach (string publicPath in publicFiles)
+            {
+                Guid id;
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(publicPath), "N", out id))
+                    throw new InvalidDataException();
+                ChangeRecord record = LoadFile(id, publicPath, true);
+                if (Hash(id) != record.BackupHash) throw new InvalidDataException();
+                bool hasApply = File.Exists(Intent(id, false));
+                bool hasRestore = File.Exists(Intent(id, true));
+                if (hasApply) VerifyIntent(record, false);
+                if (hasRestore) VerifyIntent(record, true);
+                if ((record.State == SnapshotState.Created || record.State == SnapshotState.Locked) &&
+                    (hasApply || hasRestore))
+                    throw new InvalidDataException();
+                if (hasRestore && (record.State == SnapshotState.Applied || record.State == SnapshotState.Executing))
+                    throw new InvalidDataException();
+                if (record.State == SnapshotState.Applied && !hasApply) throw new InvalidDataException();
+                if (record.State == SnapshotState.RolledBack && !hasRestore) throw new InvalidDataException();
+                byte[] bytes = Encoding.UTF8.GetBytes(Serialize(record));
+                WriteAtomically(Record(id), bytes, false, true);
+                ChangeRecord saved = Load(id);
+                if (saved.State != record.State || saved.Fingerprint != record.Fingerprint)
+                    throw new InvalidDataException();
+                migrated++;
+            }
+            EnsureJournalMarker();
+            return migrated;
+        }
+
+        // Best-effort full reconciliation from the authoritative Private journal to the
+        // unprivileged read-only mirror directory. Never aborts authoritative state.
+        internal bool SyncPublicMirrors()
+        {
+            bool ok = true;
+            HashSet<Guid> authoritative = new HashSet<Guid>();
+            foreach (string privatePath in Directory.GetFiles(Private, "*.xml"))
+            {
+                Guid id = Guid.ParseExact(Path.GetFileNameWithoutExtension(privatePath), "N");
+                authoritative.Add(id);
+                ChangeRecord record = LoadFile(id, privatePath, false);
+                string publicPath = PublicRecord(id);
+                bool matches = false;
+                if (File.Exists(publicPath))
+                {
+                    try
+                    {
+                        ChangeRecord current = LoadFile(id, publicPath, true);
+                        matches = current.State == record.State && current.Fingerprint == record.Fingerprint;
+                    }
+                    catch (IOException) { ok = false; continue; }
+                    catch (UnauthorizedAccessException) { ok = false; continue; }
+                    catch (Exception) { matches = false; }
+                }
+                if (!matches)
+                {
+                    try
+                    {
+                        WriteAtomically(publicPath, Encoding.UTF8.GetBytes(Serialize(record)), true, false);
+                    }
+                    catch (IOException) { ok = false; }
+                    catch (UnauthorizedAccessException) { ok = false; }
+                }
+            }
+            foreach (string publicPath in Directory.GetFiles(root, "*.xml"))
+            {
+                Guid id;
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(publicPath), "N", out id) ||
+                    !authoritative.Contains(id))
+                {
+                    try { File.Delete(publicPath); }
+                    catch (IOException) { ok = false; }
+                    catch (UnauthorizedAccessException) { ok = false; }
+                }
+            }
+            MirrorDegraded = !ok;
+            return ok;
+        }
+
         internal ChangeRecord Save(ChangeRecord item)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(Serialize(item));
             // Authoritative journal lives strictly inside the administrator-only Private directory.
             WriteAtomically(Record(item.Id), bytes, false, item.State == SnapshotState.Created);
+            EnsureJournalMarker();
             ChangeRecord saved = Load(item.Id);
             if (saved.State != item.State || saved.Fingerprint != item.Fingerprint) throw new InvalidDataException();
             // Best-effort read-only mirror for unprivileged UI; reader locks never abort authority.
