@@ -83,9 +83,10 @@ namespace PowerDesk.Parsers
                         if (item.EnergyChangePercent == null && full > 0 && Math.Abs((double)(delta ?? 0)) <= full)
                             item.EnergyChangePercent = 100.0 * delta / full;
                     }
-                    foreach (XElement top in node.Descendants().Where(n => n.Name.Namespace == root.Name.Namespace &&
+                    foreach (XElement top in node.Descendants().Where(n =>
                         (Is(n, "TopBlocker", "Offender", "TopOffender") ||
-                        (Is(n, "Blocker", "Component", "Device", "Activator") && Is(n.Parent, "TopOffenders", "Offenders", "TopBlockers")))))
+                        (Is(n, "Blocker", "Component", "Device", "Activator") && Is(n.Parent, "TopOffenders", "Offenders", "TopBlockers"))) &&
+                        InScope(n, node)))
                     {
                         if (item.Offenders.Count >= 128) throw new InvalidDataException();
                         TimeSpan? active = Span(top, "ActiveTime", "ActiveTimeInUs", "ActiveDuration", "Duration", "ActiveTimeSeconds");
@@ -111,13 +112,25 @@ namespace PowerDesk.Parsers
             return node != null && names.Contains(node.Name.LocalName, StringComparer.OrdinalIgnoreCase);
         }
 
+        // Only inspect the ancestors of candidate sessions and blockers. A nested
+        // interval or foreign extension owns its own subtree.
+        private static bool InScope(XElement node, XElement owner)
+        {
+            if (node.Name.Namespace != owner.Name.Namespace) return false;
+            for (XElement parent = node.Parent; parent != null; parent = parent.Parent)
+            {
+                if (parent == owner) return true;
+                if (parent.Name.Namespace != owner.Name.Namespace ||
+                    Is(parent, "Session", "SleepSession", "ScenarioInstance", "OsStateInstance")) return false;
+            }
+            return false;
+        }
+
         private static bool IsSession(XElement node, XElement root)
         {
-            if (node.Name.Namespace != root.Name.Namespace || node.Parent.Name.Namespace != root.Name.Namespace) return false;
             if (Is(node, "Session", "SleepSession"))
-                return node.Parent == root || Is(node.Parent, "Sessions", "SleepSessions");
-            return Is(node, "ScenarioInstance", "OsStateInstance") &&
-                !node.Ancestors().Any(n => Is(n, "ScenarioInstance", "OsStateInstance", "SleepSession", "Session"));
+                return (node.Parent == root || Is(node.Parent, "Sessions", "SleepSessions")) && InScope(node, root);
+            return Is(node, "ScenarioInstance", "OsStateInstance") && InScope(node, root);
         }
 
         private static bool Flag(string value)
@@ -213,6 +226,7 @@ namespace PowerDesk.Parsers
                 {
                     try { time = XmlConvert.ToTimeSpan(value); }
                     catch (FormatException) { continue; }
+                    catch (OverflowException) { continue; }
                 }
                 else if (double.TryParse(value, NumberStyles.Float, Invariant, out numeric))
                 {

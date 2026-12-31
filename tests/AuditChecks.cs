@@ -49,6 +49,29 @@ namespace PowerDesk.Tests
                     s[0].Offenders[0].ActiveTime == TimeSpan.FromMinutes(9) && s[0].Offenders[0].Type == "设备" &&
                     s[1].Duration == null && s[1].EnergyChangeMWh == null && s[1].DripsPercent == null, "fallback");
             });
+            Check("2B: nested sleep summaries cannot add sessions or attribute blockers to their parent", delegate
+            {
+                string xml = "<SleepStudy><ScenarioInstance Type='Sleep' Duration='PT2H'>" +
+                    "<TopBlockers><TopBlocker Name='Parent' ActiveTime='PT12M'/></TopBlockers>" +
+                    "<Sessions><SleepSession Duration='PT1H' EnergyChangePercent='-5'>" +
+                    "<Offender Name='Child'/></SleepSession></Sessions>" +
+                    "<OsStateInstance><TopBlocker Name='Segment'/></OsStateInstance></ScenarioInstance>" +
+                    "<Sessions><Session Type='S3' Duration='PT30M'/></Sessions></SleepStudy>";
+                var data = Value(new SleepStudyParser().Parse(new StringReader(xml)));
+                Require(data.Count == 2 && data.All(s => !s.HighDrain) && data.Any(s => s.Type == "S3"), "nested session");
+                Offender top = data.Single(s => s.Type == "Sleep").Offenders.Single();
+                Require(top.Name == "Parent" && top.ActivePercent == 10, "nested blocker");
+            });
+            Check("2B: overflowing XML durations fall back to valid aliases or unknown", delegate
+            {
+                string xml = "<SleepStudy><Session Type='Sleep' Duration='P99999999D' DurationSeconds='3600'>" +
+                    "<Offender ActiveTime='P99999999D' ActiveTimeSeconds='900'/></Session>" +
+                    "<Session Type='S3' Duration='P99999999D'/></SleepStudy>";
+                var data = Value(new SleepStudyParser().Parse(new StringReader(xml)));
+                var sleep = data.Single(s => s.Type == "Sleep");
+                Require(sleep.Duration == TimeSpan.FromHours(1) && sleep.Offenders.Single().ActivePercent == 25 &&
+                    data.Single(s => s.Type == "S3").Duration == null, "duration fallback");
+            });
             Check("2B: S3, empty sessions and relative capacity never manufacture energy", delegate
             {
                 SleepSession s = Study("s3").Single();
