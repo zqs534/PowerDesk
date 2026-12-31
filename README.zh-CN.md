@@ -19,7 +19,7 @@
 
 ## 开始使用
 
-**[PowerDesk v0.2.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.2.0)** · [便携版 EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.2.0/PowerDesk.exe) · [安装包](https://github.com/zqs534/PowerDesk/releases/download/v0.2.0/PowerDesk-Setup-0.2.0.exe) · [SHA-256 校验和](https://github.com/zqs534/PowerDesk/releases/download/v0.2.0/SHA256SUMS.txt)
+**[PowerDesk v0.2.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.2.1)** · [便携版 EXE](https://github.com/zqs534/PowerDesk/releases/download/v0.2.1/PowerDesk.exe) · [安装包](https://github.com/zqs534/PowerDesk/releases/download/v0.2.1/PowerDesk-Setup-0.2.1.exe) · [SHA-256 校验和](https://github.com/zqs534/PowerDesk/releases/download/v0.2.1/SHA256SUMS.txt)
 
 适用于安装了 .NET Framework 4.8 或更高版本的 Windows 10 / 11。界面支持**简体中文**与**英文**一键切换（点击顶部 **`中文 / EN`**），命令解析兼容中英文 Windows 输出。
 
@@ -35,7 +35,7 @@
 如需静默安装，在下载目录执行：
 
 ```powershell
-.\PowerDesk-Setup-0.2.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+.\PowerDesk-Setup-0.2.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
 打包与卸载步骤见[发布清单](docs/RELEASE_CHECKLIST.md)。
@@ -95,6 +95,6 @@ flowchart TD
 
 脚本用系统 .NET Framework 的 C# 5 编译器重新构建，编译警告视为错误。解析、本地化字典一致性、模拟写入和双语离屏 WPF 检查均不请求 UAC。自测程序不含真实写入目标。另行运行 `.\dist\PowerDesk.SelfTest.exe --inspect` 或 `--probe` 可执行本机只读探测。
 
-当前分支最新本地验证通过 **147/147** 项测试（`6` 项构建/打包/工作流/README/静默演练门禁 + `123` 项无界面自测 + `18` 项双语离屏 WPF 与并发取消校验，覆盖两种窗口尺寸及 100% / 125% / 150% 缩放）。托管环境状态见 [GitHub Actions CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml)。已完成本机 Windows 实测验收（标准权限启动与双语切换、UAC 采集、策略修改与一键回滚、管理员安装/卸载保留恢复目录）。两个可执行文件仍未签名，运行或批准提权前请核对 `SHA256SUMS.txt`。
+当前分支最新本地验证通过 **154/154** 项测试（`7` 项构建/打包/工作流/README/静默演练/发版说明门禁 + `127` 项无界面自测 + `20` 项双语离屏 WPF 与并发取消校验，覆盖两种窗口尺寸及 100% / 125% / 150% 缩放）。托管环境状态见 [GitHub Actions CI](https://github.com/zqs534/PowerDesk/actions/workflows/ci.yml)。已完成本机 Windows 实测验收（标准权限启动与双语切换、UAC 采集、策略修改与一键回滚、管理员安装/卸载保留恢复目录）。两个可执行文件仍未签名，运行或批准提权前请核对 `SHA256SUMS.txt`。
 
 [变更记录](CHANGELOG.md) · [开发约定](AGENTS.md) · [人工验收与 WinGet 提交](docs/RELEASE_CHECKLIST.md)

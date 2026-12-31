@@ -1,5 +1,5 @@
 ; Compile with Inno Setup 6.7.4 after build.ps1. Keep this AppId stable across updates.
-#define AppVersion "0.2.0"
+#define AppVersion "0.2.1"
 #define Binary "..\dist\PowerDesk.exe"
 #if GetVersionNumbersString(Binary) != AppVersion + ".0"
   #error The portable executable version does not match AppVersion

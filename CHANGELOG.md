@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.2.1 (2026-12-31)
+
+[Download PowerDesk v0.2.1](https://github.com/zqs534/PowerDesk/releases/tag/v0.2.1)
+
+### Security, reliability and release fixes
+
+- **Public mirror reconciliation & lag handling (`BUG-10`)**: Added `ChangeStore.SyncPublicMirrors()` to reconcile `Private` authoritative records into the read-only public mirror after reader/AV locks clear, and `ElevationBroker.VerifyCompletedMirror()` to retry transient mirror lag and separate temporary lock delay (`ErrorCode.Unavailable`) from integrity failures (`ErrorCode.Integrity`).
+- **`v0.1.0 → v0.2.x` legacy snapshot migration (`BUG-11`)**: Added verified one-time migration (`ChangeStore.MigrateLegacyRecords()` + `Private\.journal.v2` marker) so machines upgrading from `v0.1.0` keep full rollback and write support without weakening post-migration integrity checks.
+- **Hardened release workflow & notes extraction (`BUG-12`, `BUG-13`)**: Fixed Windows PowerShell 5.1 `gh release view *> $null` abort under `$ErrorActionPreference = 'Stop'` in `release.yml`, added pre-publish SemVer & `SHA256SUMS.txt` verification, and unified `$PWD`-relative path resolution plus strict SemVer validation in `Extract-ReleaseNotes.ps1`.
+- **Bilingual live-toggle, trust check & hotkey fixes (`BUG-14`, `BUG-15`, `BUG-16`)**: Dynamically re-localize active notices, Overview `Updated` timestamps, battery report errors, and Chinese Windows `SleepStudy` session/offender types; strip UTF-8 BOM from `language.cfg`; harden `ChangeStore.IsProtectedLocation` / `IsProtectedExecutable` to check fixed local drives, ancestor ACLs, and executable file ACLs; guard shortcuts while `ComboBox` dropdowns are open, require unmodified `Esc`, and preserve export progress notices across tab switches.
+
+### Testing and limitations
+
+- Local automated verification passed **154/154** checks (`7` build/packaging/workflow/README/smoke-guard/release-notes + `127` headless self-tests + `20` offscreen bilingual WPF checks at 100%, 125% and 150% DPI) with zero compiler warnings under `.NET Framework 4.x csc.exe /langversion:5 /noconfig /nostdlib+ /warnaserror+`.
+- Both executables remain unsigned; verify the download source and compare `SHA256SUMS.txt` before running or approving elevation.
+
 ## v0.2.0 (2026-12-31)
 
 [Download PowerDesk v0.2.0](https://github.com/zqs534/PowerDesk/releases/tag/v0.2.0)

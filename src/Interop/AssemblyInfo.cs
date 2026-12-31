@@ -5,5 +5,5 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("PowerDesk")]
 [assembly: AssemblyDescription("Windows battery, sleep and wake diagnostics")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 PowerDesk contributors")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

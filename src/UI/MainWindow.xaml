@@ -201,7 +201,7 @@
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="18,0,8,26" TextElement.Foreground="#577080">
                     <Path Style="{StaticResource Icon}" Data="M3,9 H17 V18 H3 Z M6,9 V6 A4,4 0 0 1 14,6 V9 M10,13 V14"/>
-                    <TextBlock x:Name="FooterVersion" Text="按需授权  ·  v0.2.0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="FooterVersion" Text="按需授权  ·  v0.2.1" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <StackPanel>
                     <RadioButton x:Name="Overview" IsChecked="True" AutomationProperties.Name="总览与电池">
