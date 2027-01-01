@@ -231,7 +231,9 @@ namespace PowerDesk.Tests
             Check("M6: nested summaries and foreign namespaces never create extra sessions", delegate
             {
                 string text = "<SleepStudy xmlns:f='urn:external'><Session Type='Sleep' Duration='PT1H'>" +
-                    "<Metadata><Session/><f:Offender Name='Unknown'/></Metadata></Session><f:Session/></SleepStudy>";
+                    "<Metadata><Session/><f:Offender Name='Unknown'/></Metadata>" +
+                    "<f:Extension><Offender Name='External'/></f:Extension></Session>" +
+                    "<f:Session/><f:Extension><Sessions><Session/></Sessions></f:Extension></SleepStudy>";
                 var data = Value(new SleepStudyParser().Parse(new StringReader(text)));
                 Require(data.Single().Offenders.Count == 0 && data.Single().Duration == TimeSpan.FromHours(1), "foreign session");
             });
