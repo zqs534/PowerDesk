@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-08786D)](LICENSE)
 [![Windows 10 / 11 (.NET 4.8+)](https://img.shields.io/badge/Windows-10%20%2F%2011%20(.NET%204.8%2B)-142C3B)](#try-it)
 
-**English** · [简体中文](README.zh-CN.md) · [Security](SECURITY.md) · [Release checklist](docs/RELEASE_CHECKLIST.md) · [MIT](LICENSE)
+**English** · [简体中文](README.zh-CN.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Release checklist](docs/RELEASE_CHECKLIST.md) · [MIT](LICENSE)
 
 Find out why your Windows laptop lost charge with the lid shut, what woke it, and which change you can safely undo.
 

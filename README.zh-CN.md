@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-08786D)](LICENSE)
 [![Windows 10 / 11 (.NET 4.8+)](https://img.shields.io/badge/Windows-10%20%2F%2011%20(.NET%204.8%2B)-142C3B)](#开始使用)
 
-[English](README.md) · **简体中文** · [安全政策](SECURITY.md) · [发布验收清单](docs/RELEASE_CHECKLIST.md) · [MIT 许可](LICENSE)
+[English](README.md) · **简体中文** · [安全政策](SECURITY.md) · [隐私声明](PRIVACY.md) · [发布验收清单](docs/RELEASE_CHECKLIST.md) · [MIT 许可](LICENSE)
 
 合盖一夜，电量少了一截。用 PowerDesk 查清电脑何时醒过、哪些设备和进程还在活动，改过的设置也能从快照恢复。
 
